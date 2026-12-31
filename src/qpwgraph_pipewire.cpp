@@ -130,6 +130,7 @@ struct qpwgraph_pipewire::Node : public qpwgraph_pipewire::Object
 
 	QString node_name;
 	QString node_nick;
+	uint serial = 0;
 	qpwgraph_item::Mode node_mode;
 	NodeType node_type;
 	QList<qpwgraph_pipewire::Port *> node_ports;
@@ -155,6 +156,7 @@ struct qpwgraph_pipewire::Port : public qpwgraph_pipewire::Object
 
 	uint node_id;
 	QString port_name;
+	QString channel;
 	qpwgraph_item::Mode port_mode;
 	uint port_type;
 	Flags port_flags;
@@ -485,8 +487,10 @@ void qpwgraph_registry_event_global (
 					node_mode = qpwgraph_item::Duplex;
 			}
 		}
-		if (pw->createNode(id, node_name, node_nick, node_mode, node_types))
+		if (auto item = pw->createNode(id, node_name, node_nick, node_mode, node_types)) {
+			item->serial = QString::fromUtf8(spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL)).toUInt();
 			++nchanged;
+		}
 	}
 	else
 	if (::strcmp(type, PW_TYPE_INTERFACE_Port) == 0) {
@@ -531,8 +535,10 @@ void qpwgraph_registry_event_global (
 		str = spa_dict_lookup(props, PW_KEY_PORT_CONTROL);
 		if (str && pw_properties_parse_bool(str))
 			port_flags |= qpwgraph_pipewire::Port::Control;
-		if (pw->createPort(id, node_id, port_name, port_mode, port_type, port_flags))
+		if (auto item = pw->createPort(id, node_id, port_name, port_mode, port_type, port_flags)) {
+			item->channel = QString::fromUtf8(spa_dict_lookup(props, PW_KEY_AUDIO_CHANNEL));
 			++nchanged;
+		}
 	}
 	else
 	if (::strcmp(type, PW_TYPE_INTERFACE_Link) == 0) {
@@ -860,6 +866,74 @@ void qpwgraph_pipewire::connectPorts (
 		return;
 	}
 
+	linkPorts(p1, p2, is_connect);
+	pw_thread_loop_unlock(m_data->loop);
+}
+
+
+// Pulse indexes on pipewire-pulse correspond to PipeWire object serials.
+// Re-resolve the ports after each sync, which can dispatch registry events.
+qpwgraph_pipewire::Route qpwgraph_pipewire::audioRoute (
+	uint source, uint sink, int change )
+{
+	QMutexLocker locker(&m_mutex1);
+	if (!m_data || !source || !sink || source == sink)
+		return Unavailable;
+	pw_thread_loop_lock(m_data->loop);
+	QSet<QPair<uint,uint>> attempted;
+	auto inspect = [&]() -> Route {
+		Node *src = nullptr, *dst = nullptr;
+		for (auto obj : m_objects) {
+			if (obj->type != Object::Node)
+				continue;
+			auto node = static_cast<Node *>(obj);
+			if (node->serial == source) src = node;
+			if (node->serial == sink) dst = node;
+		}
+		if (!src || !dst)
+			return Unavailable;
+		int total = 0, active = 0;
+		for (auto a : src->node_ports) {
+			if (a->port_mode != qpwgraph_item::Output || a->port_type != audioPortType())
+				continue;
+			for (auto b : dst->node_ports) {
+				if (b->port_mode != qpwgraph_item::Input || b->port_type != a->port_type)
+					continue;
+				bool linked = false;
+				for (auto link : a->port_links)
+					if (link->port1_id == a->id && link->port2_id == b->id)
+						linked = true;
+				const bool match = !a->channel.isEmpty() && (a->channel == b->channel
+					|| (a->channel == "MONO" && (b->channel == "FL" || b->channel == "FR")));
+				if (!match && !linked)
+					continue;
+				++total;
+				if (linked) ++active;
+				const auto pair = qMakePair(a->id, b->id);
+				if (attempted.contains(pair)) continue;
+				if ((change == 1 && !linked) || (change == 0 && linked)) {
+					attempted.insert(pair);
+					linkPorts(a, b, change == 1);
+					return Partial;
+				}
+			}
+		}
+		return !total ? Unavailable : !active ? Off : active == total ? On : Partial;
+	};
+	Route result = inspect();
+	while (change >= 0 && result == Partial) {
+		const auto previous = attempted.size();
+		result = inspect();
+		if (attempted.size() == previous)
+			break;
+	}
+	pw_thread_loop_unlock(m_data->loop);
+	return result;
+}
+
+
+void qpwgraph_pipewire::linkPorts ( Port *p1, Port *p2, bool is_connect )
+{
 	if (!is_connect) {
 		// Disconnect ports...
 		foreach (Link *link, p1->port_links) {
@@ -870,7 +944,6 @@ void qpwgraph_pipewire::connectPorts (
 				break;
 			}
 		}
-		pw_thread_loop_unlock(m_data->loop);
 		return;
 	}
 
@@ -906,7 +979,6 @@ void qpwgraph_pipewire::connectPorts (
 		pw_proxy_destroy(proxy);
 	}
 
-	pw_thread_loop_unlock(m_data->loop);
 }
 
 

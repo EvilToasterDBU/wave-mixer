@@ -541,8 +541,8 @@ qpwgraph_main::qpwgraph_main (
 	alsamidi_changed();
 
 	QTimer::singleShot(300, this, SLOT(refresh()));
-	extern void installMixer(QMainWindow *);
-	installMixer(this);
+	extern void installMixer(QMainWindow *, qpwgraph_pipewire *);
+	installMixer(this, m_pipewire);
 }
 
 

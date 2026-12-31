@@ -54,6 +54,8 @@ public:
 
 	// PipeWire port (dis)connection.
 	void connectPorts(qpwgraph_port *port1, qpwgraph_port *port2, bool is_connect);
+	enum Route { Unavailable, Off, Partial, On };
+	Route audioRoute(uint source, uint sink, int change = -1);
 
 	// PipeWire graph updaters.
 	void updateItems();
@@ -148,6 +150,7 @@ protected:
 	qpwgraph_node *findNode(uint node_id, qpwgraph_item::Mode node_mode) const;
 
 private:
+	void linkPorts(Port *p1, Port *p2, bool is_connect);
 
 	// PipeWire client impl.
 	Data *m_data;

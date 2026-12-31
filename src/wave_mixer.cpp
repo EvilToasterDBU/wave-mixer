@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "qpwgraph_pipewire.h"
 #include <QtWidgets>
 #include <cmath>
 #include <pulse/pulseaudio.h>
@@ -9,24 +10,6 @@ void submit(pa_operation *op) {
     pa_operation_unref(op);
 }
 
-class Scale : public QWidget {
-public:
-  Scale() { setFixedWidth(28); }
-  void paintEvent(QPaintEvent *) override {
-    QPainter p(this);
-    p.setFont(QFont("Sans", 8));
-    for (int i = 0; i <= 20; ++i) {
-      int y = 8 + (height() - 16) * i / 20;
-      p.setPen(QColor("#586075"));
-      p.drawLine(0, y, i % 4 ? 3 : 7, y);
-      if (i % 4 == 0) {
-        p.setPen(QColor("#a2aac0"));
-        p.drawText(9, y + 4, QString::number(100 - i * 5));
-      }
-    }
-  }
-};
-
 struct Channel : QFrame {
   pa_context *context;
   uint32_t id;
@@ -35,7 +18,6 @@ struct Channel : QFrame {
   pa_stream *meter = nullptr;
   QString device;
   QLabel *title = new QLabel, *value = new QLabel;
-  QComboBox *route = new QComboBox;
   QPushButton *mute = new QPushButton("Mute");
   QProgressBar *peak = new QProgressBar;
   QSlider *gain;
@@ -45,57 +27,35 @@ struct Channel : QFrame {
   Channel(pa_context *c, uint32_t index, bool sink, QString color)
       : context(c), id(index), output(sink) {
     setObjectName("strip");
-    auto box = new QBoxLayout(
-        output ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, this);
-    box->setContentsMargins(14, 12, 14, 12);
-    if (!output)
-      setFixedWidth(174);
+    auto box = new QVBoxLayout(this);
+    box->setContentsMargins(11, 7, 11, 7);
+    box->setSpacing(4);
+    setMinimumWidth(output ? 152 : 232);
     title->setTextFormat(Qt::PlainText);
-    title->setFixedWidth(output ? 220 : 144);
+    title->setFixedWidth(output ? 130 : 210);
     title->setStyleSheet("font-weight:600;color:" + color);
     box->addWidget(title);
-    if (!output)
-      box->addWidget(route);
-    else {
-      route->setParent(this);
-      route->hide();
-    }
-    auto axis = output ? Qt::Horizontal : Qt::Vertical;
-    gain = new QSlider(axis);
+    gain = new QSlider(Qt::Horizontal);
     gain->setRange(0, 100);
-    peak->setOrientation(axis);
+    gain->setMinimumWidth(42);
+    auto row = new QHBoxLayout;
+    mute->setCheckable(true);
+    mute->setFixedSize(26, 21);
+    mute->setToolTip("Mute");
+    row->addWidget(mute);
+    row->addWidget(gain, 1);
+    value->setFixedWidth(40);
+    value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    row->addWidget(value);
+    box->addLayout(row);
     peak->setTextVisible(false);
+    peak->setFixedHeight(3);
     peak->setRange(0, 100);
     peak->setValue(0);
-    auto controls = new QHBoxLayout;
-    if (output) {
-      peak->setFixedSize(130, 6);
-      gain->setMinimumWidth(140);
-    } else {
-      peak->setFixedWidth(7);
-      controls->addStretch();
-      gain->setMinimumHeight(155);
-      gain->setFixedWidth(36);
-    }
-    controls->addWidget(peak);
-    controls->addSpacing(12);
-    controls->addWidget(gain, output ? 1 : 0);
-    if (!output)
-      controls->addWidget(new Scale);
-    if (!output)
-      controls->addStretch();
-    box->addLayout(controls, 1);
-    value->setAlignment(Qt::AlignCenter);
-    if (output)
-      value->setFixedWidth(62);
-    box->addWidget(value);
-    mute->setCheckable(true);
-    if (output)
-      mute->setFixedWidth(80);
-    box->addWidget(mute);
+    box->addWidget(peak);
     connect(gain, &QSlider::valueChanged, this, [this](int v) {
       pending.restart();
-      value->setText(QString::number(v) + " %");
+      value->setText(QString::number(v) + "%");
       pa_cvolume_scale(&volume, v * PA_VOLUME_NORM / 100);
       submit(output ? pa_context_set_sink_volume_by_index(context, id, &volume,
                                                           nullptr, nullptr)
@@ -108,11 +68,6 @@ struct Channel : QFrame {
                                                         nullptr, nullptr)
                     : pa_context_set_sink_input_mute(context, id, on, nullptr,
                                                      nullptr));
-    });
-    connect(route, qOverload<int>(&QComboBox::activated), this, [this](int i) {
-      pending.restart();
-      submit(pa_context_move_sink_input_by_index(
-          context, id, route->itemData(i).toUInt(), nullptr, nullptr));
     });
   }
   ~Channel() override { stopMeter(); }
@@ -170,9 +125,9 @@ struct Channel : QFrame {
     int v = qRound(pa_cvolume_max(&vol) * 100.0 / PA_VOLUME_NORM);
     QSignalBlocker block(gain);
     gain->setValue(v);
-    value->setText(QString::number(v) + " %");
+    value->setText(QString::number(v) + "%");
     mute->setChecked(muted);
-    mute->setText(muted ? "Muted" : "Mute");
+    mute->setText(muted ? "×" : "♪");
   }
 };
 
@@ -181,8 +136,54 @@ class Mixer : public QWidget {
   pa_context *ctx = nullptr;
   QMap<uint32_t, Channel *> outputs, inputs;
   QSet<uint32_t> seen;
-  QHBoxLayout *channels = new QHBoxLayout;
-  QVBoxLayout *devices = new QVBoxLayout;
+  qpwgraph_pipewire *pw;
+  QGridLayout *grid = new QGridLayout;
+  using Pair = QPair<uint, uint>;
+  QMap<Pair, QPushButton *> routes;
+  bool dirty = true;
+  void refreshRoutes() {
+    if (dirty) {
+      qDeleteAll(routes);
+      routes.clear();
+      int col = 1;
+      for (auto out : outputs)
+        grid->addWidget(out, 0, col++);
+      int row = 1;
+      for (auto in : inputs) {
+        grid->addWidget(in, row, 0);
+        col = 1;
+        for (auto out : outputs) {
+          Pair key(in->id, out->id);
+          auto b = new QPushButton;
+          b->setObjectName("send");
+          b->setCheckable(true);
+          b->setCursor(Qt::PointingHandCursor);
+          b->setToolTip(in->title->toolTip() + " → " + out->title->toolTip());
+          b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+          grid->addWidget(b, row, col++);
+          routes.insert(key, b);
+          connect(b, &QPushButton::clicked, this, [this, key](bool on) {
+            auto result = pw->audioRoute(key.first, key.second, on);
+            if (result != (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off))
+              status->setText("Route incomplete · check PipeWire Graph");
+            refreshRoutes();
+          });
+        }
+        ++row;
+      }
+      dirty = false;
+    }
+    for (auto it = routes.begin(); it != routes.end(); ++it) {
+      auto state = pw->audioRoute(it.key().first, it.key().second);
+      auto b = it.value();
+      b->setEnabled(state != qpwgraph_pipewire::Unavailable);
+      b->setChecked(state == qpwgraph_pipewire::On);
+      b->setText(!b->isEnabled()                       ? "—"
+                 : b->isChecked()                      ? "✓   Linked"
+                 : state == qpwgraph_pipewire::Partial ? "◐   Complete"
+                                                       : "+");
+    }
+  }
   QLabel *status = new QLabel;
   QTimer timer;
   bool busy = false;
@@ -196,17 +197,16 @@ class Mixer : public QWidget {
       auto strip =
           new Channel(ctx, id, out, colors.at(map.size() % colors.size()));
       map.insert(id, strip);
-      if (out)
-        devices->addWidget(strip);
-      else
-        channels->addWidget(strip);
+      dirty = true;
     }
     return map[id];
   }
   void prune(QMap<uint32_t, Channel *> &map) {
     for (auto id : map.keys())
-      if (!seen.contains(id))
+      if (!seen.contains(id)) {
+        dirty = true;
         delete map.take(id);
+      }
     seen.clear();
   }
   static void streams(pa_context *, const pa_sink_input_info *i, int end,
@@ -215,6 +215,7 @@ class Mixer : public QWidget {
     if (end) {
       if (end > 0)
         m->prune(m->inputs);
+      m->refreshRoutes();
       m->busy = false;
       m->status->setText(QString("%1 channels    /    %2 outputs")
                              .arg(m->inputs.size())
@@ -229,16 +230,6 @@ class Mixer : public QWidget {
     ch->sync(name, i->volume, i->mute);
     ch->gain->setEnabled(i->has_volume && i->volume_writable);
     ch->setToolTip(QString::fromUtf8(i->name));
-    auto combo = ch->route;
-    if (!combo->view()->isVisible() &&
-        (!ch->pending.isValid() || ch->pending.elapsed() > 350)) {
-      QSignalBlocker block(combo);
-      combo->clear();
-      for (auto sink : m->outputs)
-        combo->addItem(sink->title->toolTip(), sink->id);
-      combo->setCurrentIndex(combo->findData(i->sink));
-      combo->setToolTip(combo->currentText());
-    }
     auto sink = m->outputs.value(i->sink);
     ch->monitor(sink ? sink->device : QString());
   }
@@ -256,6 +247,9 @@ class Mixer : public QWidget {
     ch->monitor(QString::fromUtf8(i->monitor_source_name));
   }
   void resetAudio() {
+    dirty = true;
+    qDeleteAll(routes);
+    routes.clear();
     qDeleteAll(inputs);
     inputs.clear();
     qDeleteAll(outputs);
@@ -316,7 +310,8 @@ class Mixer : public QWidget {
   }
 
 public:
-  explicit Mixer(QMainWindow *win) : QWidget(win) {
+  explicit Mixer(QMainWindow *win, qpwgraph_pipewire *backend)
+      : QWidget(win), pw(backend) {
     setObjectName("wave");
     setAttribute(Qt::WA_StyledBackground);
     setStyleSheet(R"(
@@ -325,14 +320,15 @@ public:
  #wave QLabel#brand{font-size:21px;font-weight:700}
  #wave QLabel#caption{font-size:11px;font-weight:700;letter-spacing:2px;color:#969db4}
  #wave QFrame#strip{background:#222632;border-radius:10px}
- #wave QPushButton,#wave QComboBox{background:#303647;border:0;border-radius:6px;padding:7px}
- #wave QPushButton:hover,#wave QComboBox:hover{background:#414b63}
+ #wave QPushButton{background:#303647;border:0;border-radius:6px;padding:2px}
+ #wave QPushButton:hover{background:#414b63}
  #wave QPushButton:checked{background:#903e55}
- #wave QComboBox QAbstractItemView{background:#252936;selection-background-color:#46557b}
+ #wave QPushButton#send{background:#1d212c;color:#76819b;font-size:19px;border-radius:8px}
+ #wave QPushButton#send:hover{background:#30394a;color:white}
+ #wave QPushButton#send:disabled{color:#454b59}
+ #wave QPushButton#send:checked{background:#223f42;color:#66ebc2;font-size:13px;font-weight:600;border:1px solid #32665e}
+ #wave QPushButton#send:checked:hover{background:#315654}
  #wave QScrollArea,#wave QScrollArea>QWidget>QWidget,#wave QScrollArea>QWidget{background:transparent;border:none}
- #wave QSlider::groove:vertical{background:#101219;width:5px;border-radius:2px}
- #wave QSlider::add-page:vertical,#wave QSlider::sub-page:horizontal{background:#698dff}
- #wave QSlider::handle:vertical{background:#eef1fa;height:15px;margin:0 -12px;border-radius:4px}
  #wave QSlider::groove:horizontal{background:#101219;height:5px}
  #wave QSlider::handle:horizontal{background:#eef1fa;width:12px;margin:-6px 0;border-radius:4px}
  #wave QScrollBar{background:#151823;border:none;width:9px;height:9px}
@@ -355,22 +351,25 @@ public:
     header->addSpacing(15);
     header->addWidget(graph);
     layout->addLayout(header);
-    auto section = [layout](QString text, QBoxLayout *row, int stretch) {
-      auto label = new QLabel(text);
-      label->setObjectName("caption");
-      layout->addWidget(label);
-      auto scroll = new QScrollArea;
-      auto content = new QWidget;
-      row->setContentsMargins(0, 0, 0, 0);
-      row->setSpacing(10);
-      row->setAlignment(stretch == 2 ? Qt::AlignLeft : Qt::AlignTop);
-      content->setLayout(row);
-      scroll->setWidget(content);
-      scroll->setWidgetResizable(true);
-      layout->addWidget(scroll, stretch);
-    };
-    section("PLAYBACK", channels, 2);
-    section("OUTPUTS", devices, 1);
+    graph->setMinimumHeight(32);
+    auto scroll = new QScrollArea;
+    auto content = new QWidget;
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setSpacing(7);
+    grid->setAlignment(Qt::AlignTop);
+    auto corner = new QLabel("INPUT CHANNELS     →     OUTPUTS");
+    corner->setObjectName("caption");
+    corner->setAlignment(Qt::AlignCenter);
+    grid->addWidget(corner, 0, 0);
+    content->setLayout(grid);
+    scroll->setWidget(content);
+    scroll->setWidgetResizable(true);
+    layout->addWidget(scroll, 1);
+    auto hint =
+        new QLabel("＋  Add output      ✓  Disconnect this output      ·      "
+                   "Channel volume applies to all linked outputs");
+    hint->setStyleSheet("color:#a1abc1");
+    layout->addWidget(hint);
     connect(graph, &QPushButton::clicked, this, &QWidget::hide);
     auto action = win->menuBar()->addAction("Wave Mixer");
     action->setShortcut(QKeySequence("Ctrl+Shift+M"));
@@ -386,7 +385,7 @@ public:
   }
 };
 } // namespace
-void installMixer(QMainWindow *win) {
-  win->resize(win->size().expandedTo(QSize(1100, 760)));
-  new Mixer(win);
+void installMixer(QMainWindow *win, qpwgraph_pipewire *pw) {
+  win->resize(win->size().expandedTo(QSize(1280, 850)));
+  new Mixer(win, pw);
 }

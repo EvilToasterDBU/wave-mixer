@@ -9,12 +9,19 @@ cmake --build build
 ./build/src/qpwgraph
 ```
 
-Each playback stream has a destination selector, peak meter, volume and mute.
-Outputs control the actual system sinks, including virtual devices. The scale
-shows volume in percent. Moving a stream replaces its current destination.
-Native PipeWire routing, capture and MIDI remain in PipeWire Graph. Use
-Ctrl+Shift+M to return to the mixer. Settings use a separate qpwgraph-wave name.
+## Routing matrix
 
-This version does not create virtual buses or independent stream and monitor
-sends. The build retains upstream install paths. Run from the build directory
+Rows are playback streams. Columns are physical and virtual sinks. Click + to
+add a direct PipeWire route. Click Linked to disconnect only that pair.
+Complete fills in missing matching channels. A dash means no compatible
+ports are available. Hover over names for their full text.
+
+Stream gain and mute affect every destination on the row. Output gain and
+mute affect every source on the column. There is no per-cell gain or automatic
+bus creation. Links live in the current PipeWire graph and may disappear
+when an application recreates a stream or the session manager changes routes.
+
+Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
+port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
+The build retains upstream install paths. Run from the build directory
 to keep the system qpwgraph installation intact.
