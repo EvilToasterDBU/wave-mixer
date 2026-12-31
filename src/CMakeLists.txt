@@ -55,6 +55,7 @@ set (SOURCES
   qpwgraph_systray.cpp
   qpwgraph_thumb.cpp
   qpwgraph_main.cpp
+  wave_mixer.cpp
   qpwgraph_options.cpp
   qpwgraph_palette.cpp
 )
@@ -133,3 +134,6 @@ install (FILES mimetypes/org.rncbc.${PROJECT_NAME}.application-x-${PROJECT_NAME}
 install (FILES man1/${PROJECT_NAME}.1
   DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 
+
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+target_link_libraries (${PROJECT_NAME} PRIVATE PkgConfig::PULSE)

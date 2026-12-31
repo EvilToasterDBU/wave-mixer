@@ -112,7 +112,7 @@ qpwgraph_main::qpwgraph_main (
 #if QT_VERSION < QT_VERSION_CHECK(6, 1, 0)
 	QMainWindow::setWindowIcon(QIcon(":/images/qpwgraph.png"));
 #endif
-	m_config = new qpwgraph_config(PROJECT_DOMAIN, PROJECT_NAME);
+	m_config = new qpwgraph_config(PROJECT_DOMAIN, "qpwgraph-wave");
 
 	m_ui.graphCanvas->setSettings(m_config->settings());
 
@@ -541,6 +541,8 @@ qpwgraph_main::qpwgraph_main (
 	alsamidi_changed();
 
 	QTimer::singleShot(300, this, SLOT(refresh()));
+	extern void installMixer(QMainWindow *);
+	installMixer(this);
 }
 
 
