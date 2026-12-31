@@ -25,6 +25,10 @@
 #include "qpwgraph_connect.h"
 
 #include <pipewire/pipewire.h>
+#include <pipewire/filter.h>
+#include <atomic>
+#include <memory>
+#include <vector>
 
 #include <QMutexLocker>
 #include <QMultiHash>
@@ -700,6 +704,144 @@ qpwgraph_pipewire::~qpwgraph_pipewire (void)
 }
 
 
+struct qpwgraph_pipewire::Gain {
+	struct pw_filter *filter = nullptr;
+	struct spa_hook listener {};
+	uint serial = 0;
+	int percent = 100;
+	std::atomic<float> target {0.0f};
+	float last = 0.0f;
+	struct Lane { void *input, *output; };
+	std::vector<Lane> lanes;
+
+	~Gain() {
+		if (filter)
+			pw_filter_destroy(filter);
+	}
+
+	void set(int value) {
+		percent = qBound(0, value, 100);
+		target.store(percent / 100.0f, std::memory_order_relaxed);
+	}
+
+	static void process(void *data, struct spa_io_position *position) {
+		auto &gain = *static_cast<Gain *>(data);
+		const uint count = position->clock.duration;
+		const float end = gain.target.load(std::memory_order_relaxed);
+		const float step = count ? (end - gain.last) / count : 0;
+		for (const auto &lane : gain.lanes) {
+			auto in = static_cast<float *>(pw_filter_get_dsp_buffer(lane.input, count));
+			auto out = static_cast<float *>(pw_filter_get_dsp_buffer(lane.output, count));
+			if (!out) continue;
+			for (uint i = 0; i < count; ++i)
+				out[i] = in ? in[i] * (gain.last + step * (i + 1)) : 0.0f;
+		}
+		gain.last = end;
+	}
+
+	bool start(pw_core *core, const QByteArray &name, const QStringList &channels) {
+		static const pw_filter_events events = {
+			.version = PW_VERSION_FILTER_EVENTS, .process = process
+		};
+		filter = pw_filter_new(core, name.constData(), pw_properties_new(
+			PW_KEY_NODE_NAME, name.constData(), PW_KEY_MEDIA_CLASS, "Audio/Filter",
+			PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
+		if (!filter) return false;
+		pw_filter_add_listener(filter, &listener, &events, this);
+		for (const auto &channel : channels) {
+			auto port = [&](pw_direction direction) {
+				const QByteArray ch = channel.toUtf8();
+				const auto label = (direction == PW_DIRECTION_INPUT ? "in_" : "out_") + ch;
+				return pw_filter_add_port(filter, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS,
+					1, pw_properties_new(PW_KEY_FORMAT_DSP, DEFAULT_AUDIO_TYPE,
+					PW_KEY_PORT_NAME, label.constData(), PW_KEY_AUDIO_CHANNEL, ch.constData(),
+					nullptr), nullptr, 0);
+			};
+			lanes.push_back({port(PW_DIRECTION_INPUT), port(PW_DIRECTION_OUTPUT)});
+			if (!lanes.back().input || !lanes.back().output) return false;
+		}
+		return !lanes.empty() && pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) >= 0;
+	}
+};
+
+int qpwgraph_pipewire::routeVolume(uint source, uint sink) const
+{
+	auto gain = m_gains.value({source, sink});
+	return gain ? gain->percent : 100;
+}
+
+// Called by the GUI thread. All graph changes use the same lock as connectPorts.
+bool qpwgraph_pipewire::setRouteVolume(uint source, uint sink, int value)
+{
+	QMutexLocker locker(&m_mutex1);
+	if (!m_data || m_data->error) return false;
+	const auto key = qMakePair(source, sink);
+	if (auto gain = m_gains.value(key)) {
+		gain->set(value);
+		return true;
+	}
+	if (value == 100) return true;
+	pw_thread_loop_lock(m_data->loop);
+	auto install = [&]() -> bool {
+		if (directRoute(source, sink, -1) != On) return false;
+		QStringList channels;
+		for (auto obj : m_objects) {
+			if (obj->type != Object::Node) continue;
+			auto node = static_cast<Node *>(obj);
+			if (node->serial != sink) continue;
+			for (auto port : node->node_ports)
+				if (port->port_type == audioPortType() && port->port_mode == qpwgraph_item::Input
+					&& !port->channel.isEmpty() && !channels.contains(port->channel))
+					channels.append(port->channel);
+		}
+		std::unique_ptr<Gain> gain(new Gain);
+		const auto name = QString("Wave.%1.%2").arg(source).arg(sink).toUtf8();
+		if (!gain->start(m_data->core, name, channels)) return false;
+		for (int i = 0; i < 6; ++i) {
+			if (qpwgraph_link_proxy_sync(this) < 0) return false;
+			auto node = findNode(pw_filter_get_node_id(gain->filter));
+			if (node && node->node_ports.size() == channels.size() * 2) {
+				gain->serial = node->serial;
+				break;
+			}
+		}
+		const uint fx = gain->serial;
+		if (!fx || directRoute(source, fx, 1) != On || directRoute(fx, sink, 1) != On)
+			return false;
+		// Keep the new path silent until both legs are ready.
+		if (directRoute(source, sink, 0) != Off) {
+			directRoute(source, sink, 1);
+			return false;
+		}
+		gain->set(value);
+		m_gains.insert(key, gain.release());
+		return true;
+	};
+	const bool ok = install();
+	pw_thread_loop_unlock(m_data->loop);
+	return ok;
+}
+
+qpwgraph_pipewire::Route qpwgraph_pipewire::audioRoute(uint source, uint sink, int change)
+{
+	QMutexLocker locker(&m_mutex1);
+	if (!m_data || m_data->error || !source || !sink || source == sink)
+		return Unavailable;
+	pw_thread_loop_lock(m_data->loop);
+	const auto key = qMakePair(source, sink);
+	auto gain = m_gains.value(key);
+	Route result;
+	if (gain && change != 0 && directRoute(source, sink, -1) == Off &&
+		directRoute(source, gain->serial, -1) == On && directRoute(gain->serial, sink, -1) == On) {
+		result = On;
+	} else {
+		delete m_gains.take(key);
+		result = directRoute(source, sink, change);
+	}
+	pw_thread_loop_unlock(m_data->loop);
+	return result;
+}
+
 // Client methods.
 bool qpwgraph_pipewire::open (void)
 {
@@ -783,6 +925,18 @@ void qpwgraph_pipewire::close (void)
 
 	pw_thread_loop_lock(m_data->loop);
 
+	for (auto it = m_gains.begin(); it != m_gains.end(); ++it) {
+		auto gain = it.value();
+		const auto key = it.key();
+		if (!m_data->error && gain->percent > 0 &&
+			directRoute(key.first, gain->serial, -1) == On &&
+			directRoute(gain->serial, key.second, -1) == On) {
+			gain->set(0);
+			directRoute(key.first, key.second, 1);
+		}
+		delete gain;
+	}
+	m_gains.clear();
 	clearObjects();
 
 	pw_thread_loop_unlock(m_data->loop);
@@ -871,15 +1025,9 @@ void qpwgraph_pipewire::connectPorts (
 }
 
 
-// Pulse indexes on pipewire-pulse correspond to PipeWire object serials.
-// Re-resolve the ports after each sync, which can dispatch registry events.
-qpwgraph_pipewire::Route qpwgraph_pipewire::audioRoute (
-	uint source, uint sink, int change )
+// Pulse indexes correspond to PipeWire serials. Caller holds the thread loop lock.
+qpwgraph_pipewire::Route qpwgraph_pipewire::directRoute(uint source, uint sink, int change)
 {
-	QMutexLocker locker(&m_mutex1);
-	if (!m_data || !source || !sink || source == sink)
-		return Unavailable;
-	pw_thread_loop_lock(m_data->loop);
 	QSet<QPair<uint,uint>> attempted;
 	auto inspect = [&]() -> Route {
 		Node *src = nullptr, *dst = nullptr;
@@ -927,7 +1075,6 @@ qpwgraph_pipewire::Route qpwgraph_pipewire::audioRoute (
 		if (attempted.size() == previous)
 			break;
 	}
-	pw_thread_loop_unlock(m_data->loop);
 	return result;
 }
 
@@ -1128,6 +1275,24 @@ void qpwgraph_pipewire::updateItems (void)
 	qDebug("qpwgraph_pipewire::updateItems()");
 #endif
 	QMutexLocker locker1(&m_mutex1);
+	// Streams can disappear while the matrix is hidden in graph or tray mode.
+	if (!m_gains.isEmpty()) {
+		pw_thread_loop_lock(m_data->loop);
+		QSet<uint> live;
+		for (auto obj : m_objects)
+			if (obj->type == Object::Node)
+				live.insert(static_cast<Node *>(obj)->serial);
+		for (auto it = m_gains.begin(); it != m_gains.end();) {
+			if (!live.contains(it.key().first) || !live.contains(it.key().second)
+				|| !live.contains(it.value()->serial)) {
+				delete it.value();
+				it = m_gains.erase(it);
+			} else {
+				++it;
+			}
+		}
+		pw_thread_loop_unlock(m_data->loop);
+	}
 	QMutexLocker locker2(&m_mutex2);
 
 	// 0. Check for core errors...

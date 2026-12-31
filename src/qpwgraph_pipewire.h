@@ -26,6 +26,7 @@
 #include "qpwgraph_sect.h"
 
 #include <QHash>
+#include <QMap>
 
 #include <QMutex>
 
@@ -54,6 +55,8 @@ public:
 
 	// PipeWire port (dis)connection.
 	void connectPorts(qpwgraph_port *port1, qpwgraph_port *port2, bool is_connect);
+	int routeVolume(uint source, uint sink) const;
+	bool setRouteVolume(uint source, uint sink, int value);
 	enum Route { Unavailable, Off, Partial, On };
 	Route audioRoute(uint source, uint sink, int change = -1);
 
@@ -150,6 +153,9 @@ protected:
 	qpwgraph_node *findNode(uint node_id, qpwgraph_item::Mode node_mode) const;
 
 private:
+	struct Gain;
+	QMap<QPair<uint,uint>, Gain *> m_gains;
+	Route directRoute(uint source, uint sink, int change);
 	void linkPorts(Port *p1, Port *p2, bool is_connect);
 
 	// PipeWire client impl.

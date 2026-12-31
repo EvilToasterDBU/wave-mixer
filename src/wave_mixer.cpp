@@ -131,6 +131,47 @@ struct Channel : QFrame {
   }
 };
 
+struct Send : QFrame {
+  QPushButton *toggle = new QPushButton;
+  QSlider *gain = new QSlider(Qt::Horizontal);
+  QLabel *value = new QLabel;
+  Send() {
+    setObjectName("cell");
+    auto layout = new QVBoxLayout(this);
+    layout->setContentsMargins(10, 6, 10, 6);
+    layout->setSpacing(4);
+    auto top = new QHBoxLayout;
+    toggle->setObjectName("send");
+    toggle->setCheckable(true);
+    toggle->setCursor(Qt::PointingHandCursor);
+    toggle->setMinimumWidth(75);
+    top->addWidget(toggle);
+    top->addStretch();
+    top->addWidget(value);
+    layout->addLayout(top);
+    gain->setRange(0, 100);
+    gain->setMinimumHeight(18);
+    layout->addWidget(gain);
+    connect(gain, &QSlider::valueChanged, this,
+            [this](int v) { value->setText(QString::number(v) + "%"); });
+  }
+  void sync(qpwgraph_pipewire::Route state, int volume) {
+    const bool active = state == qpwgraph_pipewire::On;
+    toggle->setEnabled(state != qpwgraph_pipewire::Unavailable);
+    toggle->setChecked(active);
+    toggle->setText(active                                ? "✓  Linked"
+                    : state == qpwgraph_pipewire::Partial ? "Complete"
+                    : toggle->isEnabled()                 ? "+  Add"
+                                                          : "—");
+    gain->setEnabled(active);
+    if (!gain->isSliderDown()) {
+      QSignalBlocker block(gain);
+      gain->setValue(active ? volume : 0);
+      value->setText(active ? QString::number(volume) + "%" : "");
+    }
+  }
+};
+
 class Mixer : public QWidget {
   pa_mainloop *loop = pa_mainloop_new();
   pa_context *ctx = nullptr;
@@ -139,7 +180,7 @@ class Mixer : public QWidget {
   qpwgraph_pipewire *pw;
   QGridLayout *grid = new QGridLayout;
   using Pair = QPair<uint, uint>;
-  QMap<Pair, QPushButton *> routes;
+  QMap<Pair, Send *> routes;
   bool dirty = true;
   void refreshRoutes() {
     if (dirty) {
@@ -154,15 +195,23 @@ class Mixer : public QWidget {
         col = 1;
         for (auto out : outputs) {
           Pair key(in->id, out->id);
-          auto b = new QPushButton;
-          b->setObjectName("send");
-          b->setCheckable(true);
-          b->setCursor(Qt::PointingHandCursor);
-          b->setToolTip(in->title->toolTip() + " → " + out->title->toolTip());
-          b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+          auto b = new Send;
+          auto label = in->title->toolTip() + " → " + out->title->toolTip();
+          b->setToolTip(label);
+          b->gain->setAccessibleName(label);
+          b->toggle->setAccessibleName(label + " link");
+          connect(b->gain, &QSlider::valueChanged, this, [this, key, b](int v) {
+            if (!pw->setRouteVolume(key.first, key.second, v)) {
+              status->setText("Could not adjust route · check PipeWire Graph");
+              QSignalBlocker block(b->gain);
+              int actual = pw->routeVolume(key.first, key.second);
+              b->gain->setValue(actual);
+              b->value->setText(QString::number(actual) + "%");
+            }
+          });
           grid->addWidget(b, row, col++);
           routes.insert(key, b);
-          connect(b, &QPushButton::clicked, this, [this, key](bool on) {
+          connect(b->toggle, &QPushButton::clicked, this, [this, key](bool on) {
             auto result = pw->audioRoute(key.first, key.second, on);
             if (result != (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off))
               status->setText("Route incomplete · check PipeWire Graph");
@@ -175,13 +224,7 @@ class Mixer : public QWidget {
     }
     for (auto it = routes.begin(); it != routes.end(); ++it) {
       auto state = pw->audioRoute(it.key().first, it.key().second);
-      auto b = it.value();
-      b->setEnabled(state != qpwgraph_pipewire::Unavailable);
-      b->setChecked(state == qpwgraph_pipewire::On);
-      b->setText(!b->isEnabled()                       ? "—"
-                 : b->isChecked()                      ? "✓   Linked"
-                 : state == qpwgraph_pipewire::Partial ? "◐   Complete"
-                                                       : "+");
+      it.value()->sync(state, pw->routeVolume(it.key().first, it.key().second));
     }
   }
   QLabel *status = new QLabel;
@@ -323,7 +366,13 @@ public:
  #wave QPushButton{background:#303647;border:0;border-radius:6px;padding:2px}
  #wave QPushButton:hover{background:#414b63}
  #wave QPushButton:checked{background:#903e55}
- #wave QPushButton#send{background:#1d212c;color:#76819b;font-size:19px;border-radius:8px}
+ #wave QFrame#cell{background:#1d212c;border-radius:8px}
+ #wave QFrame#cell:hover{background:#252b39}
+ #wave QPushButton#send{background:transparent;color:#929db7;font-size:12px;border-radius:5px}
+ #wave QSlider::sub-page:horizontal{background:#7598ff}
+ #wave #cell QSlider::sub-page:horizontal{background:#54dcb0}
+ #wave QSlider::handle:horizontal:disabled{background:#394151}
+ #wave #cell QLabel{color:#c6cfe3;font-size:12px}
  #wave QPushButton#send:hover{background:#30394a;color:white}
  #wave QPushButton#send:disabled{color:#454b59}
  #wave QPushButton#send:checked{background:#223f42;color:#66ebc2;font-size:13px;font-weight:600;border:1px solid #32665e}
@@ -367,7 +416,8 @@ public:
     layout->addWidget(scroll, 1);
     auto hint =
         new QLabel("＋  Add output      ✓  Disconnect this output      ·      "
-                   "Channel volume applies to all linked outputs");
+                   "0% silences one route · Quitting resets nonzero routes to "
+                   "100%");
     hint->setStyleSheet("color:#a1abc1");
     layout->addWidget(hint);
     connect(graph, &QPushButton::clicked, this, &QWidget::hide);
