@@ -406,7 +406,25 @@ public:
     });
     help->addAction(win->findChild<QAction *>("helpAboutAction"));
     help->addAction(win->findChild<QAction *>("helpAboutQtAction"));
-    menus->setStyleSheet("QMenuBar,QMenu{background:#222632;color:#eef1fa} QMenuBar::item,QMenu::item{padding:6px 12px} QMenuBar::item:selected,QMenu::item:selected{background:#405070}");
+    menus->setStyleSheet(R"(
+      #wave QMenuBar, #wave QMenu {
+        background: #222632;
+        color: #eef1fa;
+      }
+      #wave QMenuBar::item, #wave QMenu::item {
+        padding: 6px 12px;
+        background: transparent;
+        color: #eef1fa;
+      }
+      #wave QMenuBar::item:selected, #wave QMenuBar::item:pressed,
+      #wave QMenu::item:selected {
+        background: #405070;
+        color: #ffffff;
+      }
+      #wave QMenuBar::item:disabled, #wave QMenu::item:disabled {
+        color: #99a3ba;
+      }
+    )");
     layout->setMenuBar(menus);
     auto header = new QHBoxLayout;
     auto brand = new QLabel("≋  Wave Mixer");
