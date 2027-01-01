@@ -25,10 +25,13 @@ struct Channel : QFrame {
   QProgressBar *peak = new QProgressBar;
   QSlider *gain;
   QElapsedTimer pending;
+  QElapsedTimer meterRetry;
+  QElapsedTimer discovered;
   float level = 0;
 
   Channel(pa_context *c, uint32_t index, bool sink, QString color)
       : context(c), id(index), output(sink) {
+    discovered.start();
     setObjectName("strip");
     auto box = new QVBoxLayout(this);
     box->setContentsMargins(11, 7, 11, 7);
@@ -86,16 +89,21 @@ struct Channel : QFrame {
     if (device == name && meter &&
         PA_STREAM_IS_GOOD(pa_stream_get_state(meter)))
       return;
+    if (device == name && meterRetry.isValid() && meterRetry.elapsed() < 500)
+      return;
     stopMeter();
     device = name;
+    meterRetry.start();
     if (name.isEmpty())
       return;
     pa_sample_spec spec{PA_SAMPLE_FLOAT32NE, 30, 1};
     meter = pa_stream_new(context, "Wave peak", &spec, nullptr);
     if (!meter)
       return;
-    if (!output)
-      pa_stream_set_monitor_stream(meter, id);
+    if (!output && pa_stream_set_monitor_stream(meter, id) < 0) {
+      stopMeter();
+      return;
+    }
     pa_stream_set_read_callback(
         meter,
         [](pa_stream *s, size_t, void *data) {
@@ -106,17 +114,19 @@ struct Channel : QFrame {
           auto self = static_cast<Channel *>(data);
           if (buf)
             for (size_t i = 0; i < n / sizeof(float); ++i)
-              self->level =
-                  qMax(self->level, static_cast<const float *>(buf)[i]);
+              self->level = qMax(self->level,
+                  std::abs(static_cast<const float *>(buf)[i]));
           pa_stream_drop(s);
         },
         this);
     pa_buffer_attr attr{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
                         sizeof(float)};
-    pa_stream_connect_record(meter, name.toUtf8(), &attr,
+    if (pa_stream_connect_record(meter, name.toUtf8(), &attr,
                              pa_stream_flags_t(PA_STREAM_PEAK_DETECT |
                                                PA_STREAM_DONT_MOVE |
-                                               PA_STREAM_ADJUST_LATENCY));
+                                               PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND |
+                                               PA_STREAM_ADJUST_LATENCY)) < 0)
+      stopMeter();
   }
   void sync(QString name, const pa_cvolume &vol, bool muted) {
     title->setText(
@@ -190,6 +200,8 @@ class Mixer : public QWidget {
   QSet<QString> claimed;
   bool subscribed = false;
   bool rescan = true;
+  QElapsedTimer scanClock, requestClock, graphClock, reconnectClock;
+  QElapsedTimer meterClock;
 
   static QString startupFile() {
     return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
@@ -269,6 +281,11 @@ class Mixer : public QWidget {
         if (state == PW::Unavailable) continue;
         if (!mix.contains(path)) {
           if (state == PW::Partial) continue;
+          // Session managers may link a new stream after publishing its node.
+          // Avoid saving an initial, transient absence as a permanent disconnect.
+          if (state == PW::Off &&
+              (in->discovered.elapsed() < 500 || out->discovered.elapsed() < 500))
+            continue;
           mix.setValue(path, state == PW::On ? pw->routeVolume(in->id, out->id) : -1);
         }
         const int level = mix.value(path).toInt();
@@ -287,8 +304,11 @@ class Mixer : public QWidget {
   static void changed(pa_context *, pa_subscription_event_type_t event,
                       uint32_t, void *data) {
     auto m = static_cast<Mixer *>(data);
-    m->rescan = true;
-    Q_UNUSED(event);
+    const auto facility = event & PA_SUBSCRIPTION_EVENT_FACILITY_MASK;
+    if (facility == PA_SUBSCRIPTION_EVENT_SINK ||
+        facility == PA_SUBSCRIPTION_EVENT_SINK_INPUT ||
+        facility == PA_SUBSCRIPTION_EVENT_SERVER)
+      m->rescan = true;
   }
   bool dirty = true;
   void refreshRoutes(bool restore = false) {
@@ -346,7 +366,6 @@ class Mixer : public QWidget {
   QLabel *status = new QLabel;
   QTimer timer;
   bool busy = false;
-  int ticks = 0;
   Channel *get(uint32_t id, bool out) {
     seen.insert(id);
     auto &map = out ? outputs : inputs;
@@ -375,6 +394,7 @@ class Mixer : public QWidget {
                       void *data) {
     auto m = static_cast<Mixer *>(data);
     if (end) {
+      if (end < 0) m->rescan = true;
       if (end > 0)
         m->prune(m->inputs);
       if (end > 0) {
@@ -382,6 +402,7 @@ class Mixer : public QWidget {
         m->mix.sync();
       }
       m->busy = false;
+      m->requestClock.invalidate();
       m->status->setText(QString("%1 channels    /    %2 outputs")
                              .arg(m->inputs.size())
                              .arg(m->outputs.size()));
@@ -408,10 +429,21 @@ class Mixer : public QWidget {
   static void sinks(pa_context *c, const pa_sink_info *i, int end, void *data) {
     auto m = static_cast<Mixer *>(data);
     if (end) {
-      if (end > 0)
-        m->prune(m->outputs);
+      if (end < 0) {
+        m->busy = false;
+        m->rescan = true;
+        m->requestClock.invalidate();
+        return;
+      }
+      m->prune(m->outputs);
       m->seen.clear();
-      submit(pa_context_get_sink_input_info_list(c, streams, m));
+      auto op = pa_context_get_sink_input_info_list(c, streams, m);
+      if (!op) {
+        m->busy = false;
+        m->rescan = true;
+        m->requestClock.invalidate();
+      }
+      submit(op);
       return;
     }
     auto ch = m->get(i->index, true);
@@ -438,25 +470,30 @@ class Mixer : public QWidget {
     }
     busy = false;
     seen.clear();
+    requestClock.invalidate();
+    scanClock.invalidate();
+    graphClock.invalidate();
+    reconnectClock.restart();
   }
   void pump() {
     if (!ctx) {
+      if (reconnectClock.isValid() && reconnectClock.elapsed() < 500)
+        return;
       ctx = pa_context_new(pa_mainloop_get_api(loop), "qpwgraph Wave");
       pa_context_connect(ctx, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr);
     }
-    for (int n = 0; n < 32; ++n)
+    QElapsedTimer drain;
+    drain.start();
+    for (int n = 0; n < 512 && drain.elapsed() < 5; ++n)
       if (pa_mainloop_iterate(loop, 0, nullptr) <= 0) break;
     auto state = pa_context_get_state(ctx);
     if (!PA_CONTEXT_IS_GOOD(state)) {
       resetAudio();
       status->setText("Waiting for pipewire-pulse…");
-      timer.start(2000);
       return;
     }
     if (state != PA_CONTEXT_READY)
       return;
-    if (timer.interval() != 32)
-      timer.start(32);
     if (!subscribed) {
       pa_context_set_subscribe_callback(ctx, changed, this);
       submit(pa_context_subscribe(ctx, pa_subscription_mask_t(
@@ -464,17 +501,42 @@ class Mixer : public QWidget {
           PA_SUBSCRIPTION_MASK_SERVER), nullptr, nullptr));
       subscribed = true;
     }
-    if (!busy && (rescan || ++ticks >= 24)) {
+    // Recover if a list request never completes.
+    if (busy && requestClock.isValid() && requestClock.elapsed() > 5000) {
+      resetAudio();
+      status->setText("Reconnecting to pipewire-pulse…");
+      return;
+    }
+    // Coalesce bursts without postponing the first update indefinitely.
+    if (!busy && (!scanClock.isValid() ||
+        (rescan && scanClock.elapsed() >= 80) || scanClock.elapsed() >= 1000)) {
       rescan = false;
-      ticks = 0;
+      scanClock.start();
+      requestClock.start();
       busy = true;
       seen.clear();
-      submit(pa_context_get_sink_info_list(ctx, sinks, this));
+      auto op = pa_context_get_sink_info_list(ctx, sinks, this);
+      if (!op) {
+        busy = false;
+        rescan = true;
+        requestClock.invalidate();
+      }
+      submit(op);
     }
-    auto draw = [](Channel *ch) {
+    // The PipeWire registry can catch up after the Pulse list completes.
+    if (!busy && (!graphClock.isValid() || graphClock.elapsed() >= 250)) {
+      graphClock.start();
+      refreshRoutes(true);
+    }
+    const double seconds = meterClock.isValid()
+        ? qMin(1.0, meterClock.restart() / 1000.0) : 0.016;
+    if (!meterClock.isValid()) meterClock.start();
+    const float decay = float(std::exp(-seconds / 0.11));
+    auto draw = [decay](Channel *ch) {
+      if (!ch->device.isEmpty()) ch->monitor(ch->device);
       ch->peak->setValue(
           qBound(0, int(100 + 40 * std::log10(qMax(.001f, ch->level))), 100));
-      ch->level *= .74f;
+      ch->level *= decay;
     };
     for (auto ch : inputs)
       draw(ch);
@@ -611,7 +673,7 @@ public:
     connect(action, &QAction::triggered, this,
             [this] { setVisible(isHidden()); });
     connect(&timer, &QTimer::timeout, this, &Mixer::pump);
-    timer.start(32);
+    timer.start(16);
     win->installEventFilter(this);
     setGeometry(win->rect());
   }
