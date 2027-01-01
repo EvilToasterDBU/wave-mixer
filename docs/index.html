@@ -45,44 +45,13 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 </div>
 <div class="row"><a id="sums">SHA256</a><a href="https://github.com/EvilToasterDBU/wave-mixer/releases" data-ru="Все версии">All releases</a></div></section>
 <section id="repositories">
-<h2 data-ru="Обновления через репозиторий">Package repositories</h2>
-<p data-ru="Подключите репозиторий один раз. Новые версии Wave Mixer будут приходить при обновлении системы. Для x86_64 и ARM64 команды одинаковые.">Add the repository once to receive Wave Mixer updates with system upgrades. Use the same commands for x86_64 and ARM64.</p>
-<p><a href="packages.asc" data-ru="Ключ подписи">Signing key</a> · <code style="overflow-wrap:anywhere">259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC</code></p>
-<details open><summary>Arch Linux · CachyOS · EndeavourOS</summary>
-<pre>curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc &amp;&amp;
-gpg --show-keys --with-colons wave-mixer.asc | grep -q '^fpr:::::::::259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC:' &amp;&amp;
-sudo pacman-key --add wave-mixer.asc &amp;&amp;
-sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC &amp;&amp;
-sudo sh -ec '
-  if ! grep -Fxq "[wave-mixer]" /etc/pacman.conf; then
-    echo "
-[wave-mixer]
-SigLevel = Required DatabaseRequired
-Server = https://wavemixer.toshta.su/arch/\$arch" &gt;&gt; /etc/pacman.conf
-  fi
-' &amp;&amp;
-sudo pacman -Syu wave-mixer</pre>
-</details>
-<details><summary>Ubuntu · Debian</summary>
-<pre>sudo install -d -m 755 /etc/apt/keyrings
-curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
-sudo install -m 644 wave-mixer.asc /etc/apt/keyrings/wave-mixer.asc
-echo 'deb [signed-by=/etc/apt/keyrings/wave-mixer.asc] https://wavemixer.toshta.su/apt/ ./' | sudo tee /etc/apt/sources.list.d/wave-mixer.list
-sudo apt update
-sudo apt install wave-mixer</pre>
-</details>
-<details><summary>Fedora · DNF</summary>
-<pre>printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=https://wavemixer.toshta.su/packages.asc' | sudo tee /etc/yum.repos.d/wave-mixer.repo
-sudo dnf install wave-mixer</pre>
-</details>
-<p data-ru="Для последующих обновлений используйте обычную команду вашей системы.">For future updates, run your usual system upgrade.</p>
-<pre>sudo pacman -Syu      # Arch Linux
-sudo apt upgrade      # Debian / Ubuntu (after sudo apt update)
-sudo dnf upgrade      # Fedora</pre>
+<h2 data-ru="Установка и обновления">Install and update</h2>
+<p data-ru="Выполните команду в терминале. Установщик определит дистрибутив, проверит ключ, подключит репозиторий и установит Wave Mixer. Потребуются права администратора.">Run this command in a terminal. The installer detects your distribution, verifies the signing key, adds the repository and installs Wave Mixer. Administrator access is required.</p>
+<pre>curl -fsSL https://wavemixer.toshta.su/install.sh | bash</pre>
+<p data-ru="Поддерживаются Arch, CachyOS, EndeavourOS, Garuda, Ubuntu 24.04+, Debian 13+ и Fedora на x86_64 и ARM64. На Arch установщик выполняет полное обновление системы.">Supports Arch, CachyOS, EndeavourOS, Garuda, Ubuntu 24.04+, Debian 13+ and Fedora on x86_64 and ARM64. On Arch, the installer performs a full system upgrade.</p>
+<p><a href="install.sh" data-ru="Исходный код установщика">Installer source</a> · <a href="packages.asc" data-ru="Ключ подписи">Signing key</a> · <code style="overflow-wrap:anywhere">259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC</code></p>
+<p data-ru="Обновления приходят через обычный менеджер пакетов системы.">Updates are delivered through your system package manager.</p>
 </section>
-<h2 data-ru="Разовая установка">One-time installation</h2>
-<p data-ru="Откройте терминал в папке с загрузкой и выполните команду для вашего дистрибутива.">Open a terminal in your downloads folder and run the command for your distribution.</p>
-<div id="commands"></div>
 <h2 data-ru="Первый микс">Your first mix</h2>
 <p data-ru="Запустите воспроизведение в приложении. В его строке нажмите + Add под нужным выходом. Зелёный ползунок меняет громкость только для этого выхода. Ctrl+Shift+M открывает граф PipeWire.">Play audio in an app. In its row, click + Add under an output. The green slider adjusts just that route. Ctrl+Shift+M opens the PipeWire graph.</p>
 <p data-ru="Wave Mixer запоминает маршруты, громкость и отключение звука. Для восстановления при входе включите Start at login в меню Mixer. Для Flatpak настройте автозапуск в параметрах рабочего стола. Для работы независимых регуляторов оставьте микшер в трее.">Wave Mixer remembers routes, levels and mute settings. Enable Start at login in the Mixer menu for native packages. For Flatpak, configure startup in your desktop settings. Keep the mixer in the tray for independent send levels.</p></main>
@@ -92,14 +61,10 @@ const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU
 $('sums').href=base+'SHA256SUMS';
 function refresh(){
  const arch=$('arch-choice').value;
- $('commands').replaceChildren();
  document.querySelectorAll('[data-ext]').forEach((a,i)=>{
  const file='wave-mixer-1.5.0-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
  a.href=base+file;
- const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');
- s.textContent=['Arch Linux','Ubuntu / Debian','Fedora','tar.gz','AppImage','Flatpak'][i];
- p.textContent=['sudo pacman -U ./','sudo apt install ./','sudo dnf install ./','tar -xzf ','chmod +x ./','flatpak install --user ./'][i]+file+(i===3?'\n./usr/bin/wave-mixer':i===4?'\n./'+file:i===5?'\nflatpak run su.toshta.wave-mixer':'');
- d.append(s,p);$('commands').append(d);addCopy(p);
+
  });
 }
 document.querySelectorAll('#repositories pre').forEach(addCopy);
