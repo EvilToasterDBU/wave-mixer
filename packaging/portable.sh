@@ -53,7 +53,8 @@ image=out/$name.AppImage
 mksquashfs "$root" build/appimage.squashfs -noappend -comp zstd -processors 2 -no-progress
 cat build/runtime build/appimage.squashfs > "$image"
 chmod +x "$image"
-APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$image" --version >build/appimage-version.log 2>&1 || { cat build/appimage-version.log; exit 1; }
+# The upstream command-line parser returns 1 for --version.
+APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$image" --version >build/appimage-version.log 2>&1 || test "$?" -eq 1
 cat build/appimage-version.log
 grep -F "wave-mixer $version" build/appimage-version.log
 
@@ -69,4 +70,6 @@ flatpak build-finish build/sandbox --command=start-wave --share=ipc --socket=way
 flatpak build-export build/flatpak-repo build/sandbox
 flatpak build-bundle build/flatpak-repo "out/$name.flatpak" "$id" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user --noninteractive --bundle "out/$name.flatpak"
-flatpak run --user --env=QT_QPA_PLATFORM=offscreen "$id" --version 2>&1 | grep -F "wave-mixer $version"
+flatpak run --user --env=QT_QPA_PLATFORM=offscreen "$id" --version >build/flatpak-version.log 2>&1 || test "$?" -eq 1
+cat build/flatpak-version.log
+grep -F "wave-mixer $version" build/flatpak-version.log
