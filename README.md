@@ -57,8 +57,18 @@ lrelease6 src/translations/widgets_ru.ts -qm src/translations/widgets_ru.qm
 
 Choose **Mixer → Create group**, then right-click a source and move it into
 the group. Groups can be expanded, renamed or removed from their context menu.
-Membership and expansion are saved across restarts. Group controls apply to
-all currently available members, including their routes to each output.
+Membership and expansion are saved across restarts. Moving a source also
+moves other streams from the same application. New streams from that application
+automatically join its group. Expanded sources and their routes are marked
+with a colored border.
+
+Sources use their application icons when available. Group icons show up to
+four distinct applications automatically. Right-click a group and choose
+**Group icon** to select an application icon, browse for an image, or return
+to automatic icons. The selected image is saved locally.
+
+Group controls apply to all currently available members, including their
+routes to each output.
 
 Use the speaker button on a source to mute it on every output, or the speaker
 in a matrix cell to mute only that route. The speaker at the top mutes all

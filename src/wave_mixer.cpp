@@ -36,6 +36,56 @@ void submit(pa_operation *op) {
     pa_operation_unref(op);
 }
 
+// Prefer the icon advertised by the audio client, then its desktop entry.
+QIcon applicationIcon(const QString &advertised, const QString &appId,
+                      const QString &binary, const QString &name) {
+  const QStringList candidates = {advertised, appId, QFileInfo(binary).fileName(), name};
+  static QHash<QString, QIcon> cache;
+  const QString cacheKey = candidates.join(QChar(0x1f));
+  if (cache.contains(cacheKey)) return cache.value(cacheKey);
+  QIcon icon;
+  for (QString candidate : candidates) {
+    if (candidate.isEmpty()) continue;
+    if (QFileInfo(candidate).isAbsolute()) icon = QIcon(candidate);
+    if (icon.isNull()) icon = QIcon::fromTheme(candidate);
+    if (icon.isNull() && candidate.endsWith(".desktop", Qt::CaseInsensitive))
+      icon = QIcon::fromTheme(candidate.chopped(8));
+    if (icon.isNull()) {
+      QString desktop = candidate.endsWith(".desktop") ? candidate : candidate + ".desktop";
+      if (!desktop.contains('/')) {
+        const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, desktop);
+        if (!file.isEmpty()) {
+          QSettings entry(file, QSettings::IniFormat);
+          const QString iconName = entry.value("Desktop Entry/Icon").toString();
+          if (!iconName.isEmpty())
+            icon = QFileInfo(iconName).isAbsolute() ? QIcon(iconName) : QIcon::fromTheme(iconName);
+        }
+      }
+    }
+    if (!icon.isNull()) break;
+  }
+  if (icon.isNull()) icon = QIcon::fromTheme("application-x-executable",
+      QApplication::style()->standardIcon(QStyle::SP_ComputerIcon));
+  cache.insert(cacheKey, icon);
+  return icon;
+}
+
+QIcon mosaicIcon(const QList<QIcon> &icons) {
+  if (icons.isEmpty()) return QIcon::fromTheme("folder", QApplication::style()->standardIcon(QStyle::SP_DirIcon));
+  if (icons.size() == 1) return icons.first();
+  QPixmap pix(24, 24);
+  pix.fill(Qt::transparent);
+  QPainter painter(&pix);
+  const int count = qMin(4, int(icons.size()));
+  for (int i = 0; i < count; ++i) {
+    const int size = count == 2 ? 11 : 10;
+    const int x = (i % 2) * 12 + 1;
+    const int y = count == 2 ? 6 : (i / 2) * 12 + 1;
+    icons[i].paint(&painter, QRect(x, y, size, size));
+  }
+  return QIcon(pix);
+}
+
 struct ChannelTitle : QLabel {
   QString fullName;
   void updateText() {
@@ -57,7 +107,9 @@ struct Channel : QFrame {
   pa_context *context;
   uint32_t id;
   bool output;
-  QString profile;
+  QString profile, appKey;
+  QIcon appIcon;
+  QLabel *appBadge = nullptr;
   QSet<uint32_t> restored;
 
   pa_cvolume volume{};
@@ -87,7 +139,16 @@ struct Channel : QFrame {
     title->setTextFormat(Qt::PlainText);
     title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     title->setStyleSheet("font-weight:600;color:" + color);
-    box->addWidget(title);
+    if (output) box->addWidget(title);
+    else {
+      auto heading = new QHBoxLayout;
+      heading->setSpacing(6);
+      appBadge = new QLabel;
+      appBadge->setFixedSize(20, 20);
+      heading->addWidget(appBadge);
+      heading->addWidget(title, 1);
+      box->addLayout(heading);
+    }
     gain = new QSlider(Qt::Horizontal);
     gain->setRange(0, 100);
     gain->setMinimumWidth(42);
@@ -119,6 +180,20 @@ struct Channel : QFrame {
     });
     connect(mute, &QPushButton::clicked, this, [this](bool on) { setMuted(on); });
     for (auto child : findChildren<QWidget *>()) child->installEventFilter(this);
+  }
+  void setAppIcon(const QIcon &icon) {
+    if (!appBadge || appIcon.cacheKey() == icon.cacheKey()) return;
+    appIcon = icon;
+    appBadge->setPixmap(icon.pixmap(20, 20));
+  }
+  void setGrouped(bool grouped) {
+    auto box = qobject_cast<QVBoxLayout *>(layout());
+    if (box) box->setContentsMargins(grouped ? 23 : 11, 7, 11, 7);
+    if (property("grouped").toBool() != grouped) {
+      setProperty("grouped", grouped);
+      style()->unpolish(this);
+      style()->polish(this);
+    }
   }
   void setMuted(bool on) {
     pending.start();
@@ -491,6 +566,16 @@ class Mixer : public QWidget {
       profile = key + "-" + QString::number(n);
     claimed.insert(profile);
     ch->profile = profile;
+    dirty = true;
+    if (!ch->output && !ch->appKey.isEmpty()) {
+      mix.setValue("profileApps/" + profile, ch->appKey);
+      const QString existing = groupOf(profile);
+      const QString appGroup = mix.value("appGroups/" + ch->appKey).toString();
+      if (appGroup.isEmpty() && !existing.isEmpty())
+        mix.setValue("appGroups/" + ch->appKey, existing);
+      else if (existing.isEmpty() && !appGroup.isEmpty() && !groupName(appGroup).isEmpty())
+        assignProfile(profile, appGroup);
+    }
     ch->displayName(mix.value(profile + "/alias").toString());
     ch->volume = volume;
     const auto volumeKey = profile + "/volume";
@@ -545,7 +630,20 @@ class Mixer : public QWidget {
     dirty = true;
     QTimer::singleShot(0, this, [this] { refreshRoutes(); });
   }
+  // Group a whole application so subsequent streams inherit the selection.
   void assignGroup(const QString &profile, const QString &id) {
+    const QString app = mix.value("profileApps/" + profile).toString();
+    if (app.isEmpty()) { assignProfile(profile, id); return; }
+    if (id.isEmpty()) mix.remove("appGroups/" + app);
+    else mix.setValue("appGroups/" + app, id);
+    mix.beginGroup("profileApps");
+    const auto profiles = mix.childKeys();
+    mix.endGroup();
+    for (const auto &p : profiles)
+      if (mix.value("profileApps/" + p).toString() == app) assignProfile(p, id);
+    scheduleLayout();
+  }
+  void assignProfile(const QString &profile, const QString &id) {
     const QString old = groupOf(profile);
     if (old == id) return;
     if (groupMuted(old)) {
@@ -617,9 +715,48 @@ class Mixer : public QWidget {
     updateMasterButton();
     scheduleLayout();
   }
+  bool saveGroupIcon(const QString &id, const QIcon &icon) {
+    const QPixmap pix = icon.pixmap(128, 128);
+    if (pix.isNull()) return false;
+    const QString dir = QFileInfo(mix.fileName()).absolutePath() + "/group-icons";
+    if (!QDir().mkpath(dir)) return false;
+    const QString old = mix.value("groupIcons/" + id).toString();
+    const QString file = dir + "/" + id + "-" + QUuid::createUuid().toString(QUuid::Id128) + ".png";
+    if (!pix.save(file, "PNG")) return false;
+    mix.setValue("groupIcons/" + id, file);
+    if (!old.isEmpty()) QFile::remove(old);
+    return true;
+  }
+  QIcon groupIcon(const QString &id) const {
+    const QString file = mix.value("groupIcons/" + id).toString();
+    if (!file.isEmpty()) {
+      const QIcon custom(file);
+      if (!custom.isNull()) return custom;
+    }
+    QList<QIcon> icons;
+    QSet<QString> seenApps;
+    for (auto in : inputs) if (groupOf(in->profile) == id && !seenApps.contains(in->appKey)) {
+      seenApps.insert(in->appKey);
+      if (!in->appIcon.isNull()) icons.append(in->appIcon);
+      if (icons.size() == 4) break;
+    }
+    return mosaicIcon(icons);
+  }
   void groupMenu(const QString &id, QPoint pos) {
     QMenu menu(this);
     auto rename = menu.addAction(QCoreApplication::translate("WaveMixer", "Rename group…"));
+    auto icons = menu.addMenu(QCoreApplication::translate("WaveMixer", "Group icon"));
+    auto automatic = icons->addAction(QCoreApplication::translate("WaveMixer", "Automatic (source icons)"));
+    QMap<QAction *, QString> iconChoices;
+    QSet<QString> shown;
+    for (auto in : inputs) {
+      if (in->appKey.isEmpty() || shown.contains(in->appKey)) continue;
+      shown.insert(in->appKey);
+      auto action = icons->addAction(in->appIcon, in->originalName);
+      iconChoices.insert(action, in->appKey);
+    }
+    icons->addSeparator();
+    auto browse = icons->addAction(QCoreApplication::translate("WaveMixer", "Choose image…"));
     auto remove = menu.addAction(QCoreApplication::translate("WaveMixer", "Remove group…"));
     auto choice = menu.exec(pos);
     if (choice == rename) {
@@ -627,6 +764,23 @@ class Mixer : public QWidget {
       const auto name = QInputDialog::getText(this, QCoreApplication::translate("WaveMixer", "Rename group"), QCoreApplication::translate("WaveMixer", "Group name"),
           QLineEdit::Normal, groupName(id), &ok).trimmed();
       if (ok && !name.isEmpty()) mix.setValue("groups/" + id, name);
+    } else if (choice == automatic) {
+      const QString file = mix.value("groupIcons/" + id).toString();
+      if (!file.isEmpty()) QFile::remove(file);
+      mix.remove("groupIcons/" + id);
+    } else if (iconChoices.contains(choice)) {
+      // Save the icon itself, so it remains available when the app exits.
+      for (auto in : inputs) if (in->appKey == iconChoices.value(choice)) {
+        saveGroupIcon(id, in->appIcon);
+        break;
+      }
+    } else if (choice == browse) {
+      const QString file = QFileDialog::getOpenFileName(this,
+          QCoreApplication::translate("WaveMixer", "Choose group icon"), {},
+          QCoreApplication::translate("WaveMixer", "Images (*.png *.svg *.jpg *.jpeg *.webp *.ico)"));
+      if (!file.isEmpty() && !saveGroupIcon(id, QIcon(file)))
+        QMessageBox::warning(this, QCoreApplication::translate("WaveMixer", "Group icon"),
+            QCoreApplication::translate("WaveMixer", "Could not load or save the icon."));
     } else if (choice == remove && QMessageBox::question(this, QCoreApplication::translate("WaveMixer", "Remove group"),
         QCoreApplication::translate("WaveMixer", "Remove this group and keep its channels?")) == QMessageBox::Yes) {
       if (groupMuted(id)) setGroupMuted(id, false);
@@ -635,6 +789,14 @@ class Mixer : public QWidget {
       mix.endGroup();
       for (const auto &profile : profiles)
         if (groupOf(profile) == id) mix.remove("membership/" + profile);
+      mix.beginGroup("appGroups");
+      const auto apps = mix.childKeys();
+      mix.endGroup();
+      for (const auto &app : apps)
+        if (mix.value("appGroups/" + app).toString() == id) mix.remove("appGroups/" + app);
+      const QString iconFile = mix.value("groupIcons/" + id).toString();
+      if (!iconFile.isEmpty()) QFile::remove(iconFile);
+      mix.remove("groupIcons/" + id);
       mix.remove("groups/" + id);
       mix.remove("groupMuted/" + id);
     }
@@ -698,12 +860,14 @@ class Mixer : public QWidget {
   }
   void addInputRow(Channel *in, int row, bool visible) {
     grid->addWidget(in, row, 0);
+    in->setGrouped(!groupOf(in->profile).isEmpty());
     in->setVisible(visible);
     in->mute->setEnabled(!groupMuted(groupOf(in->profile)));
     int col = 1;
     for (auto out : outputs) {
       Pair key(in->id, out->id);
       auto b = new Send;
+      b->setProperty("grouped", !groupOf(in->profile).isEmpty());
       watchWheel(b);
       const auto label = in->title->toolTip() + " → " + out->title->toolTip();
       b->setToolTip(label);
@@ -749,6 +913,7 @@ class Mixer : public QWidget {
   void addGroupRow(const QString &id, int row) {
     auto frame = new QFrame;
     frame->setObjectName("strip");
+    frame->setProperty("groupHeader", true);
     frame->setFixedWidth(MixerColumnWidth);
     auto layout = new QVBoxLayout(frame);
     layout->setContentsMargins(11, 7, 11, 7);
@@ -757,6 +922,8 @@ class Mixer : public QWidget {
     expand->setObjectName("groupExpand");
     const bool expanded = mix.value("expanded/" + id, false).toBool();
     const QString name = groupName(id);
+    expand->setIcon(groupIcon(id));
+    expand->setIconSize(QSize(24, 24));
     expand->setText((expanded ? "▾  " : "▸  ") + name);
     expand->setToolTip(name);
     expand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -942,6 +1109,14 @@ class Mixer : public QWidget {
     };
     QString appId = prop(PA_PROP_APPLICATION_ID);
     if (appId.isEmpty()) appId = prop(PA_PROP_APPLICATION_PROCESS_BINARY);
+    const QString binary = prop(PA_PROP_APPLICATION_PROCESS_BINARY);
+    QString identity = prop(PA_PROP_APPLICATION_ID).trimmed().toLower();
+    if (identity.endsWith(".desktop")) identity.chop(8);
+    if (identity.isEmpty()) identity = QString::fromUtf8(app ? app : i->name).trimmed().toLower();
+    if (identity.isEmpty()) identity = binary.trimmed().toLower();
+    ch->appKey = keyFor({identity});
+    ch->setAppIcon(applicationIcon(prop(PA_PROP_APPLICATION_ICON_NAME), appId, binary,
+                                   QString::fromUtf8(app ? app : i->name)));
     m->identify(ch, "input-" + keyFor({appId, name, prop(PA_PROP_MEDIA_ROLE)}),
                 i->volume, i->mute, i->has_volume && i->volume_writable);
     ch->setToolTip(QString::fromUtf8(i->name));
@@ -1121,6 +1296,9 @@ public:
  #wave QLabel#brand{font-size:21px;font-weight:700}
  #wave QLabel#caption{font-size:11px;font-weight:700;letter-spacing:2px;color:#969db4}
  #wave QFrame#strip{background:#222632;border-radius:10px}
+ #wave QFrame#strip[grouped="true"]{border-left:3px solid #55ddc1}
+ #wave QFrame#strip[groupHeader="true"]{background:#293b40;border:1px solid #40736d}
+ #wave QFrame#cell[grouped="true"]{border-left:2px solid #39796e}
  #wave QPushButton{background:#303647;border:0;border-radius:6px;padding:2px}
  #wave QPushButton:hover{background:#414b63}
  #wave QPushButton:checked{background:#903e55}
