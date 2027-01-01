@@ -216,6 +216,8 @@ struct Send : QFrame {
                     : state == qpwgraph_pipewire::Partial ? QCoreApplication::translate("WaveMixer", "Complete")
                     : toggle->isEnabled()                 ? QCoreApplication::translate("WaveMixer", "+  Add")
                                                           : "—");
+    toggle->ensurePolished();
+    toggle->setMinimumWidth(qMax(75, toggle->sizeHint().width() + 4));
     gain->setEnabled(active);
     if (!gain->isSliderDown()) {
       QSignalBlocker block(gain);
@@ -812,6 +814,7 @@ public:
     menus->setNativeMenuBar(false);
     auto mixer = menus->addMenu(QCoreApplication::translate("WaveMixer", "&Mixer"));
     mixer->addAction(QCoreApplication::translate("WaveMixer", "Create virtual output…"), this, &Mixer::createVirtual);
+    mixer->addAction(win->findChild<QAction *>("graphOptionsAction"));
     auto startup = mixer->addAction(QCoreApplication::translate("WaveMixer", "Start at login"));
     startup->setCheckable(true);
     startup->setChecked(QFile::exists(startupFile()));

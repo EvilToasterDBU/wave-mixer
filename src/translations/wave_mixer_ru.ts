@@ -80,7 +80,7 @@
         <message>
             <location filename="../wave_mixer.cpp" line="215" />
             <source>✓  Linked</source>
-            <translation>✓ Подключено</translation>
+            <translation>✓ Связано</translation>
         </message>
         <message>
             <location filename="../wave_mixer.cpp" line="216" />
