@@ -37,4 +37,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum wave-mixer-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Wave Mixer $GITHUB_REF_NAME" --notes "Linux x86_64 and ARM64. Requires PipeWire Pulse and Qt 6. Per-route gains apply while Wave Mixer runs. Quitting restores nonzero routes to full level and drops zero-level routes. Based on qpwgraph by Rui Nuno Capela." wave-mixer-* SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Wave Mixer $GITHUB_REF_NAME" --notes "Linux x86_64 and ARM64 packages, AppImage and Flatpak. Dynamic device and stream discovery, saved routes and levels, and copyable installation commands. Enable Start at login in the Mixer menu for native packages. Keep Wave Mixer running for independent send levels. Based on qpwgraph by Rui Nuno Capela." wave-mixer-* SHA256SUMS

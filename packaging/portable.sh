@@ -53,11 +53,13 @@ image=out/$name.AppImage
 cp build/runtime "$image"
 mksquashfs "$root" "$image" -offset "$(stat -c%s build/runtime)" -noappend -comp zstd -processors 2 -no-progress
 chmod +x "$image"
-QT_QPA_PLATFORM=offscreen "$image" --appimage-extract-and-run --version 2>&1 | grep -F "wave-mixer $version"
+APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$image" --version >build/appimage-version.log 2>&1 || { cat build/appimage-version.log; exit 1; }
+cat build/appimage-version.log
+grep -F "wave-mixer $version" build/appimage-version.log
 
 branch=25.08
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user --noninteractive --no-related flathub org.freedesktop.Platform//$branch
+flatpak install --user --noninteractive --no-related flathub org.freedesktop.Platform//$branch org.freedesktop.Sdk//$branch
 flatpak build-init build/sandbox "$id" org.freedesktop.Sdk org.freedesktop.Platform "$branch" --type=app
 cp -r "$root/usr/." build/sandbox/files/
 cp "$root/AppRun" build/sandbox/files/bin/start-wave

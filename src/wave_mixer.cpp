@@ -14,6 +14,9 @@ struct Channel : QFrame {
   pa_context *context;
   uint32_t id;
   bool output;
+  QString profile;
+  QSet<uint32_t> restored;
+
   pa_cvolume volume{};
   pa_stream *meter = nullptr;
   QString device;
@@ -181,8 +184,116 @@ class Mixer : public QWidget {
   QGridLayout *grid = new QGridLayout;
   using Pair = QPair<uint, uint>;
   QMap<Pair, Send *> routes;
+  // The graph uses transient serials. Only persistent device and application
+  // identities belong on disk. Absence of a send differs from a silent send.
+  QSettings mix{QSettings::IniFormat, QSettings::UserScope, "wave-mixer", "mix"};
+  QSet<QString> claimed;
+  bool subscribed = false;
+  bool rescan = true;
+
+  static QString startupFile() {
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+        + "/autostart/su.toshta.wave-mixer.desktop";
+  }
+
+  void setStartup(bool enabled, QAction *action) {
+    const QString path = startupFile();
+    bool ok = false;
+    if (enabled) {
+      if (QDir().mkpath(QFileInfo(path).absolutePath())) {
+        QSaveFile file(path);
+        QString exe = QCoreApplication::applicationFilePath();
+        exe.replace("\\", "\\\\").replace("\"", "\\\"").replace("`", "\\`").replace("$", "\\$").replace("%", "%%");
+        const QByteArray entry = QString("[Desktop Entry]\nType=Application\nName=Wave Mixer\nExec=\"%1\" --minimized\nTerminal=false\n")
+                                     .arg(exe).toUtf8();
+        ok = file.open(QIODevice::WriteOnly) && file.write(entry) == entry.size() && file.commit();
+      }
+    } else {
+      ok = !QFile::exists(path) || QFile::remove(path);
+    }
+    if (!ok) {
+      QSignalBlocker block(action);
+      action->setChecked(!enabled);
+      status->setText(tr("Could not change login startup"));
+    }
+  }
+
+  static QString keyFor(const QStringList &parts) {
+    return QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(QJsonArray::fromStringList(parts)).toJson(QJsonDocument::Compact),
+        QCryptographicHash::Sha256).toHex());
+  }
+
+  void identify(Channel *ch, const QString &key, const pa_cvolume &volume,
+                bool muted, bool writable) {
+    if (!ch->profile.isEmpty() || key.isEmpty()) return;
+    QString profile = key;
+    for (int n = 2; claimed.contains(profile); ++n)
+      profile = key + "-" + QString::number(n);
+    claimed.insert(profile);
+    ch->profile = profile;
+    ch->volume = volume;
+    const auto volumeKey = profile + "/volume";
+    const auto muteKey = profile + "/mute";
+    if (mix.contains(muteKey) && mix.value(muteKey).toBool() != muted)
+      ch->mute->click();
+    else
+      mix.setValue(muteKey, muted);
+    if (writable && pa_cvolume_valid(&volume)) {
+      if (mix.contains(volumeKey)) {
+        const int v = mix.value(volumeKey).toInt();
+        if (v >= 0 && v <= 100 && v != ch->gain->value()) ch->gain->setValue(v);
+      } else {
+        mix.setValue(volumeKey, ch->gain->value());
+      }
+    }
+    connect(ch->gain, &QSlider::valueChanged, ch,
+            [this, volumeKey](int v) { mix.setValue(volumeKey, v); });
+    connect(ch->mute, &QPushButton::clicked, ch,
+            [this, muteKey](bool on) { mix.setValue(muteKey, on); });
+  }
+
+  QString routeKey(const Pair &key) const {
+    return inputs[key.first]->profile + "/routes/" + outputs[key.second]->profile;
+  }
+
+  void restoreRoutes(Channel *in) {
+    using PW = qpwgraph_pipewire;
+    // Finish known sends first, so that the original default can be removed
+    // without losing the source while another destination is being linked.
+    for (bool enabled : {true, false}) {
+      for (auto out : outputs) {
+        if (in->restored.contains(out->id)) continue;
+        const QString path = routeKey({in->id, out->id});
+        const auto state = pw->audioRoute(in->id, out->id);
+        if (state == PW::Unavailable) continue;
+        if (!mix.contains(path)) {
+          if (state == PW::Partial) continue;
+          mix.setValue(path, state == PW::On ? pw->routeVolume(in->id, out->id) : -1);
+        }
+        const int level = mix.value(path).toInt();
+        if ((level >= 0) != enabled) continue;
+        if (enabled) {
+          if (state != PW::On && pw->audioRoute(in->id, out->id, 1) != PW::On)
+            continue;
+          if (!pw->setRouteVolume(in->id, out->id, level)) continue;
+        } else if (state != PW::Off && pw->audioRoute(in->id, out->id, 0) != PW::Off)
+          continue;
+        in->restored.insert(out->id);
+      }
+    }
+  }
+
+  static void changed(pa_context *, pa_subscription_event_type_t event,
+                      uint32_t, void *data) {
+    auto m = static_cast<Mixer *>(data);
+    m->rescan = true;
+    Q_UNUSED(event);
+  }
   bool dirty = true;
-  void refreshRoutes() {
+  void refreshRoutes(bool restore = false) {
+    if (restore)
+      for (auto in : inputs) restoreRoutes(in);
     if (dirty) {
       qDeleteAll(routes);
       routes.clear();
@@ -201,7 +312,9 @@ class Mixer : public QWidget {
           b->gain->setAccessibleName(label);
           b->toggle->setAccessibleName(label + " link");
           connect(b->gain, &QSlider::valueChanged, this, [this, key, b](int v) {
-            if (!pw->setRouteVolume(key.first, key.second, v)) {
+            if (pw->setRouteVolume(key.first, key.second, v)) {
+              mix.setValue(routeKey(key), v);
+            } else {
               status->setText("Could not adjust route · check PipeWire Graph");
               QSignalBlocker block(b->gain);
               int actual = pw->routeVolume(key.first, key.second);
@@ -213,7 +326,10 @@ class Mixer : public QWidget {
           routes.insert(key, b);
           connect(b->toggle, &QPushButton::clicked, this, [this, key](bool on) {
             auto result = pw->audioRoute(key.first, key.second, on);
-            if (result != (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off))
+            if (result == (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off)) {
+              inputs[key.first]->restored.insert(key.second);
+              mix.setValue(routeKey(key), on ? 100 : -1);
+            } else
               status->setText("Route incomplete · check PipeWire Graph");
             refreshRoutes();
           });
@@ -248,6 +364,9 @@ class Mixer : public QWidget {
     for (auto id : map.keys())
       if (!seen.contains(id)) {
         dirty = true;
+        claimed.remove(map[id]->profile);
+        if (&map == &outputs)
+          for (auto in : inputs) in->restored.remove(id);
         delete map.take(id);
       }
     seen.clear();
@@ -258,7 +377,10 @@ class Mixer : public QWidget {
     if (end) {
       if (end > 0)
         m->prune(m->inputs);
-      m->refreshRoutes();
+      if (end > 0) {
+        m->refreshRoutes(true);
+        m->mix.sync();
+      }
       m->busy = false;
       m->status->setText(QString("%1 channels    /    %2 outputs")
                              .arg(m->inputs.size())
@@ -272,6 +394,13 @@ class Mixer : public QWidget {
       name += " · " + QString::fromUtf8(i->name);
     ch->sync(name, i->volume, i->mute);
     ch->gain->setEnabled(i->has_volume && i->volume_writable);
+    auto prop = [i](const char *name) {
+      return QString::fromUtf8(pa_proplist_gets(i->proplist, name));
+    };
+    QString appId = prop(PA_PROP_APPLICATION_ID);
+    if (appId.isEmpty()) appId = prop(PA_PROP_APPLICATION_PROCESS_BINARY);
+    m->identify(ch, "input-" + keyFor({appId, name, prop(PA_PROP_MEDIA_ROLE)}),
+                i->volume, i->mute, i->has_volume && i->volume_writable);
     ch->setToolTip(QString::fromUtf8(i->name));
     auto sink = m->outputs.value(i->sink);
     ch->monitor(sink ? sink->device : QString());
@@ -287,9 +416,14 @@ class Mixer : public QWidget {
     }
     auto ch = m->get(i->index, true);
     ch->sync(QString::fromUtf8(i->description), i->volume, i->mute);
+    m->identify(ch, "output-" + keyFor({QString::fromUtf8(i->name)}),
+                i->volume, i->mute, true);
     ch->monitor(QString::fromUtf8(i->monitor_source_name));
   }
   void resetAudio() {
+    claimed.clear();
+    subscribed = false;
+    rescan = true;
     dirty = true;
     qDeleteAll(routes);
     routes.clear();
@@ -310,7 +444,8 @@ class Mixer : public QWidget {
       ctx = pa_context_new(pa_mainloop_get_api(loop), "qpwgraph Wave");
       pa_context_connect(ctx, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr);
     }
-    pa_mainloop_iterate(loop, 0, nullptr);
+    for (int n = 0; n < 32; ++n)
+      if (pa_mainloop_iterate(loop, 0, nullptr) <= 0) break;
     auto state = pa_context_get_state(ctx);
     if (!PA_CONTEXT_IS_GOOD(state)) {
       resetAudio();
@@ -322,7 +457,16 @@ class Mixer : public QWidget {
       return;
     if (timer.interval() != 32)
       timer.start(32);
-    if (!busy && ticks++ % 24 == 0) {
+    if (!subscribed) {
+      pa_context_set_subscribe_callback(ctx, changed, this);
+      submit(pa_context_subscribe(ctx, pa_subscription_mask_t(
+          PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SINK_INPUT |
+          PA_SUBSCRIPTION_MASK_SERVER), nullptr, nullptr));
+      subscribed = true;
+    }
+    if (!busy && (rescan || ++ticks >= 24)) {
+      rescan = false;
+      ticks = 0;
       busy = true;
       seen.clear();
       submit(pa_context_get_sink_info_list(ctx, sinks, this));
@@ -342,14 +486,9 @@ class Mixer : public QWidget {
       setGeometry(parentWidget()->rect());
     return false;
   }
-  void hideEvent(QHideEvent *) override {
-    timer.stop();
-    resetAudio();
-    ticks = 0;
-  }
   void showEvent(QShowEvent *) override {
     raise();
-    timer.start(32);
+    rescan = true;
   }
 
 public:
@@ -394,6 +533,16 @@ public:
     menus->setNativeMenuBar(false);
     auto mixer = menus->addMenu(tr("&Mixer"));
     mixer->addAction(win->findChild<QAction *>("graphOptionsAction"));
+    auto startup = mixer->addAction(tr("Start at login"));
+    startup->setCheckable(true);
+    startup->setChecked(QFile::exists(startupFile()));
+    if (QFile::exists("/.flatpak-info")) {
+      startup->setEnabled(false);
+      startup->setToolTip(tr("Configure startup in your desktop settings for Flatpak"));
+    }
+    connect(startup, &QAction::toggled, this, [this, startup](bool on) {
+      setStartup(on, startup);
+    });
     mixer->addAction(tr("Minimize"), win, &QWidget::showMinimized);
     mixer->addSeparator();
     mixer->addAction(win->findChild<QAction *>("graphQuitAction"));
@@ -452,8 +601,8 @@ public:
     layout->addWidget(scroll, 1);
     auto hint =
         new QLabel("＋  Add output      ✓  Disconnect this output      ·      "
-                   "0% silences one route · Quitting resets nonzero routes to "
-                   "100%");
+                   "Routes and levels are saved automatically"
+                   "");
     hint->setStyleSheet("color:#a1abc1");
     layout->addWidget(hint);
     connect(graph, &QPushButton::clicked, this, &QWidget::hide);
@@ -462,6 +611,7 @@ public:
     connect(action, &QAction::triggered, this,
             [this] { setVisible(isHidden()); });
     connect(&timer, &QTimer::timeout, this, &Mixer::pump);
+    timer.start(32);
     win->installEventFilter(this);
     setGeometry(win->rect());
   }
