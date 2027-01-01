@@ -16,8 +16,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y qt6-base-dev qt6-svg-dev libpipewire-0.3-dev libpulse-dev libasound2-dev ninja-build rpm zstd
+          sudo apt-get install -y qt6-base-dev qt6-svg-dev libpipewire-0.3-dev libpulse-dev libasound2-dev ninja-build rpm zstd flatpak squashfs-tools qt6-wayland libspa-0.2-modules libpipewire-0.3-modules
           bash packaging/build.sh
+          bash packaging/portable.sh
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.runner }}
