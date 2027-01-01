@@ -1,5 +1,7 @@
 # Wave Mixer
 
+[Русская версия](README.ru.md)
+
 PipeWire mixer for Linux by EvilToasterDBU aka toshtaru. Based on [qpwgraph](https://gitlab.freedesktop.org/rncbc/qpwgraph) by rncbc aka Rui Nuno Capela. GPL-2.0-or-later.
 
 [Download for Linux](https://github.com/EvilToasterDBU/wave-mixer/releases/latest) · [Upstream documentation](UPSTREAM.md)
@@ -39,11 +41,10 @@ identical streams may be matched in discovery order.
 Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
 port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
 
-## Language / Язык
+## Language
 
 Wave Mixer uses the system language by default. Choose **Mixer → Language**
-or **Микшер → Язык** to select English, Russian or the system default.
-Restart the application to apply the choice.
+to select English, Russian or the system default. Restart to apply the choice.
 
 Translation sources are in `src/translations/`. After editing the TS files,
 regenerate the embedded QM files with Qt Linguist:
@@ -94,30 +95,70 @@ pipewire-pulse with support for module-null-sink. Renaming a channel changes
 its Wave Mixer label, while the virtual device retains its original system
 name.
 
-## Установка и обновления / Install and update
+## Install and update
 
-Выполните в терминале / Run in a terminal
+For automatic installation on Arch, CachyOS, EndeavourOS, Garuda, Ubuntu
+24.04+, Debian 13+ and Fedora (x86_64 or ARM64), run
 
 ```sh
 curl -fsSL https://wavemixer.toshta.su/install.sh | bash
 ```
 
-The [installer](docs/install.sh) detects Arch, CachyOS, EndeavourOS, Garuda,
-Ubuntu 24.04+, Debian 13+ or Fedora on x86_64 and ARM64. It verifies the
-[signing key](docs/packages.asc) fingerprint
-`259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC`, adds the signed repository and
-installs Wave Mixer. It requires an interactive terminal and administrator
-access. On Arch it performs a full system upgrade with `pacman -Syu`.
-Subsequent updates use the distribution's package manager.
+The [installer](docs/install.sh) needs an interactive terminal and administrator
+access. It verifies the repository signing key and configures package updates.
+Inspect it first with `curl -fsSLo wave-mixer-install.sh https://wavemixer.toshta.su/install.sh`
+and run `bash wave-mixer-install.sh --dry-run` for detection only.
 
-For inspection or a detection-only check:
+### Manual repository installation
+
+Download the key and verify its fingerprint before installing it
 
 ```sh
-curl -fsSLo wave-mixer-install.sh https://wavemixer.toshta.su/install.sh
-less wave-mixer-install.sh
-bash wave-mixer-install.sh --dry-run
-bash wave-mixer-install.sh
+curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
+gpg --show-keys --with-fingerprint wave-mixer.asc
 ```
+
+The primary fingerprint must be `259E 62A3 4005 ACBE A792 FF6C E8BA C9C6 F63E 8BBC`.
+Stop if it differs.
+
+**Arch / CachyOS / EndeavourOS / Garuda**
+
+```bash
+sudo pacman-key --add wave-mixer.asc
+sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC
+printf '\n[wave-mixer]\nSigLevel = Required DatabaseRequired\nServer = https://wavemixer.toshta.su/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu wave-mixer
+```
+
+Add the repository stanza only once. The commands use Bash syntax.
+
+**Ubuntu 24.04+ / Debian 13+**
+
+```sh
+sudo install -d -m 755 /etc/apt/keyrings
+sudo install -m 644 wave-mixer.asc /etc/apt/keyrings/wave-mixer.asc
+echo 'deb [signed-by=/etc/apt/keyrings/wave-mixer.asc] https://wavemixer.toshta.su/apt/ ./' | sudo tee /etc/apt/sources.list.d/wave-mixer.list
+sudo apt-get update
+sudo apt-get install wave-mixer
+```
+
+**Fedora**
+
+```sh
+sudo install -d -m 755 /etc/pki/rpm-gpg /etc/yum.repos.d
+sudo install -m 644 wave-mixer.asc /etc/pki/rpm-gpg/wave-mixer.asc
+sudo rpm --import /etc/pki/rpm-gpg/wave-mixer.asc
+printf '[wave-mixer]\nname=Wave Mixer\nbaseurl=https://wavemixer.toshta.su/rpm/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc\n' | sudo tee /etc/yum.repos.d/wave-mixer.repo
+sudo dnf install wave-mixer
+```
+
+Update using your system package manager. Alternatively, download the matching
+architecture from [GitHub Releases](https://github.com/EvilToasterDBU/wave-mixer/releases/latest).
+Install a Flatpak bundle with `flatpak install --user FILE.flatpak`, or mark
+an AppImage executable with `chmod +x FILE.AppImage` and run it. DEB and RPM
+packages can be installed with `sudo apt install ./FILE.deb` and
+`sudo dnf install ./FILE.rpm` respectively. AppImage and standalone bundles
+do not receive updates from the system repository.
 
 ## Publishing releases
 
