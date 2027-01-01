@@ -48,9 +48,20 @@ QStringList desktopDataRoots() {
   return roots;
 }
 
+// Match versioned executables and wrapper names against installed desktop entries.
+QString desktopMatchName(QString name) {
+  name = QFileInfo(name.trimmed()).fileName().toCaseFolded();
+  if (name.endsWith(".desktop")) name.chop(8);
+  if (name.endsWith(".appimage")) name.chop(9);
+  static const QRegularExpression version(
+      R"((?:[-_ .]v?\d+(?:[._-]\d+)*)(?:[-_](?:x86_64|aarch64|amd64|arm64|i386))?$)");
+  name.remove(version);
+  return name.trimmed();
+}
+
 QString desktopIconFor(const QStringList &names) {
   struct DesktopIndex {
-    QHash<QString, QString> ids, classes, labels, binaries;
+    QHash<QString, QString> ids, classes, labels, binaries, aliases;
     DesktopIndex() {
       for (const auto &root : desktopDataRoots()) {
         QDir dir(root + "/applications");
@@ -74,27 +85,45 @@ QString desktopIconFor(const QStringList &names) {
             else if (line.startsWith("Exec=")) exec = line.mid(5);
           }
           if (icon.isEmpty()) continue;
-          auto insert = [&icon](QHash<QString, QString> &map, QString key) {
+          auto insert = [&icon, this](QHash<QString, QString> &map, QString key) {
             key = key.trimmed().toCaseFolded();
             if (!key.isEmpty() && !map.contains(key)) map.insert(key, icon);
+            const QString alias = desktopMatchName(key);
+            if (!alias.isEmpty() && !aliases.contains(alias)) aliases.insert(alias, icon);
           };
           insert(ids, file.chopped(8));
           insert(classes, wm);
           insert(labels, label);
           const auto args = QProcess::splitCommand(exec);
-          if (!args.isEmpty() && QFileInfo(args.first()).fileName() != "env")
-            insert(binaries, QFileInfo(args.first()).fileName());
+          int command = 0;
+          if (!args.isEmpty() && QFileInfo(args.first()).fileName() == "env") {
+            ++command;
+            while (command < args.size() &&
+                   (args[command].startsWith('-') || args[command].contains('='))) ++command;
+          }
+          if (command < args.size()) insert(binaries, QFileInfo(args[command]).fileName());
         }
       }
     }
   };
   static const DesktopIndex index;
-  for (auto name : names) {
+  QStringList candidates;
+  static const QRegularExpression brackets(R"(\[([^\[\]]+)\])");
+  for (const auto &name : names) {
+    candidates << name;
+    auto match = brackets.match(name);
+    if (match.hasMatch()) candidates << match.captured(1);
+  }
+  for (auto name : candidates) {
     name = QFileInfo(name.trimmed()).fileName().toCaseFolded();
     if (name.endsWith(".desktop")) name.chop(8);
     if (name.isEmpty()) continue;
     for (const auto *map : {&index.ids, &index.classes, &index.labels, &index.binaries})
       if (map->contains(name)) return map->value(name);
+  }
+  for (const auto &name : candidates) {
+    const QString alias = desktopMatchName(name);
+    if (!alias.isEmpty() && index.aliases.contains(alias)) return index.aliases.value(alias);
   }
   return {};
 }
@@ -185,6 +214,22 @@ QIcon mosaicIcon(const QList<QIcon> &icons) {
     const int y = count == 2 ? 6 : (i / 2) * 12 + 1;
     icons[i].paint(&painter, QRect(x, y, size, size));
   }
+  return QIcon(pix);
+}
+
+QIcon groupHeaderIcon(const QIcon &icon) {
+  QPixmap pix(48, 24);
+  pix.fill(Qt::transparent);
+  QPainter p(&pix);
+  p.setRenderHint(QPainter::Antialiasing);
+  QPainterPath folder;
+  folder.moveTo(2, 6);
+  folder.lineTo(9, 6); folder.lineTo(12, 9); folder.lineTo(21, 9);
+  folder.lineTo(21, 19); folder.lineTo(2, 19); folder.closeSubpath();
+  p.setPen(QPen(QColor("#ffffff"), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  p.setBrush(QColor(255, 255, 255, 30));
+  p.drawPath(folder);
+  icon.paint(&p, QRect(25, 1, 23, 23));
   return QIcon(pix);
 }
 
@@ -1064,10 +1109,18 @@ class Mixer : public QWidget {
     expand->setObjectName("groupExpand");
     const bool expanded = mix.value("expanded/" + id, false).toBool();
     const QString name = groupName(id);
-    expand->setIcon(groupIcon(id));
-    expand->setIconSize(QSize(24, 24));
-    expand->setText((expanded ? "▾  " : "▸  ") + name);
-    expand->setToolTip(name);
+    int count = 0;
+    for (auto in : inputs) if (groupOf(in->profile) == id) ++count;
+    expand->setIcon(groupHeaderIcon(groupIcon(id)));
+    expand->setIconSize(QSize(48, 24));
+    const QString suffix = " (" + QString::number(count) + ")";
+    const QString arrow = expanded ? "▾  " : "▸  ";
+    const auto metrics = expand->fontMetrics();
+    const int available = MixerColumnWidth - 22 - 26 - top->spacing() - 48 - 14
+        - metrics.horizontalAdvance(arrow + suffix);
+    const QString visibleName = metrics.elidedText(name, Qt::ElideRight, qMax(12, available));
+    expand->setText(arrow + visibleName + suffix);
+    expand->setToolTip(name + suffix);
     expand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     top->addWidget(expand, 1);
     auto mute = new QPushButton;
@@ -1078,10 +1131,6 @@ class Mixer : public QWidget {
     mute->setToolTip(groupMuted(id) ? QCoreApplication::translate("WaveMixer", "Unmute group") : QCoreApplication::translate("WaveMixer", "Mute group"));
     top->addWidget(mute);
     layout->addLayout(top);
-    int count = 0;
-    for (auto in : inputs) if (groupOf(in->profile) == id) ++count;
-    auto caption = new QLabel(QCoreApplication::translate("WaveMixer", "Group · %1 sources").arg(count));
-    layout->addWidget(caption);
     auto volumeRow = new QHBoxLayout;
     auto volume = new QSlider(Qt::Horizontal);
     volume->setRange(0, 100);
