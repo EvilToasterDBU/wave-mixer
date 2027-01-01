@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+let initial='auto';try{initial=localStorage.theme||'auto'}catch{}
+document.documentElement.dataset.theme=initial==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):initial;
+</script>
+<title>Wave Mixer — PipeWire audio mixer</title>
+<link rel="icon" href="icon.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f1;color:#122d39;font:17px/1.55 system-ui,sans-serif}main,nav,footer{max-width:1220px;margin:auto;padding:0 5%}nav,footer,.row{display:flex;align-items:center;gap:22px;flex-wrap:wrap}nav{height:86px}nav img{width:37px;margin-right:-12px}nav strong{margin-right:auto}a,button{color:inherit;font:inherit;font-weight:600;cursor:pointer;text-underline-offset:4px}button{background:none;border:0}header{background:#e5ebe8;background-image:radial-gradient(#bacdc7 0.8px,transparent 1px);background-size:18px 18px;border-block:1px solid #bbc9c5}.hero{max-width:1340px;margin:auto;padding:78px 5%;display:grid;grid-template-columns:4fr 6fr;align-items:center;gap:5%}.hero img{display:block;width:100%;border-radius:8px;box-shadow:0 20px 34px #142c3930}h1,h2{letter-spacing:-.055em;line-height:1.04;margin:18px 0}h1{font-size:clamp(48px,5.7vw,87px)}h2{font-size:clamp(32px,4vw,48px)}small,code,.tag{font:600 14px/1.6 monospace}.tag{letter-spacing:.08em;text-transform:uppercase}.hero p{max-width:440px;font-size:19px;margin-bottom:28px}.cta{display:inline-block;background:#ffbc53;padding:13px 22px;text-decoration:none;border:1px solid;border-radius:7px;box-shadow:0 3px #122d39}.cta:hover{background:#ffd287}section{margin:65px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:26px 0}.grid a{background:#fff;border:1px solid #c0ccc8;border-radius:9px;padding:20px;text-decoration:none}.grid a:hover{border-color:#122d39;background:#fff2d6}.grid span{display:block;font-size:14px;font-weight:400;margin-top:8px}.grid b{float:right}details{border-top:1px solid #c0ccc8;padding:18px 0}summary{cursor:pointer;font-weight:650;font-size:20px}pre{background:#132f3d;color:#eef6fa;border-radius:8px;padding:20px;overflow:auto;font:14px/1.65 monospace}code{overflow-wrap:anywhere}footer{padding-block:30px;border-top:1px solid #bbc9c5;font-size:14px}footer a:first-of-type{margin-left:auto}p{max-width:850px}#lang{border:1px solid;border-radius:5px;font-size:14px;padding:5px 10px}@media(max-width:850px){.hero{display:flex;flex-direction:column;align-items:start;padding-block:40px;gap:36px}nav,footer{gap:15px}nav{font-size:15px}.hero p{max-width:100%}footer a:first-of-type{margin:0}}
+
+:root{color-scheme:light;--bg:#f7f6f1;--ink:#122d39;--hero:#e5ebe8;--dot:#bacdc7;--border:#bbc9c5;--card:white;--hover:#fff2d6}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10191f;--ink:#ecf2f0;--hero:#172731;--dot:#314753;--border:#374d58;--card:#1b2b35;--hover:#344351}
+body{background:var(--bg);color:var(--ink)}header{background-color:var(--hero);background-image:radial-gradient(var(--dot) .8px,transparent 1px)}
+header,footer,details{border-color:var(--border)}.grid a{background:var(--card);border-color:var(--border)}.grid a:hover{background:var(--hover);border-color:#eaa13e}
+.cta{color:#122d39}select,#lang{font:600 14px system-ui;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:8px 10px}
+#theme{max-width:145px}#arch-choice{font-size:16px;padding:10px 14px}
+nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min-width:0}pre{border:1px solid var(--border)}:focus-visible{outline:3px solid #d87f16;outline-offset:3px}
+@media(max-width:600px){nav{height:auto;padding-block:14px;gap:8px}nav a{display:none}nav img{width:28px}#theme{max-width:105px}#lang,select{padding:7px}footer{flex-wrap:wrap}.row{gap:12px}.grid{grid-template-columns:1fr 1fr}.grid a{padding:14px}.grid a:last-child{grid-column:span 2}.hero h1{font-size:clamp(35px,10.8vw,48px)}}
+.cta{background:#5ce2bc}.grid b{color:#159a7b}.hero img{background:#12141b}h1{font-size:clamp(48px,6vw,82px)} </style>
+<nav><img src="icon.svg" alt=""><strong>Wave Mixer</strong><a href="https://github.com/EvilToasterDBU/wave-mixer">GitHub ↗</a><select id="theme" aria-label="Theme / Тема"><option value="auto" data-ru="◐ Авто">◐ System</option><option value="light" data-ru="☀ Светлая">☀ Light</option><option value="dark" data-ru="☾ Тёмная">☾ Dark</option></select><button id="lang">RU</button></nav>
+<header><div class="hero"><div><div class="tag">Linux · x86_64 / ARM64 · v1.2.1</div><h1>Wave Mixer</h1>
+<p data-ru="Настройте звук для наушников, стрима и записи в одном окне. Отправьте игру на все три выхода, а музыку оставьте только в наушниках.">Mix headphones, streaming and recording in one window. Send your game to all three outputs and keep music in your headphones.</p>
+<a class="cta" href="#downloads" data-ru="Скачать для Linux ↓">Download for Linux ↓</a></div>
+<a href="window.png"><img src="window.png" width="960" height="605" style="height:auto" alt="Wave Mixer · PipeWire"></a></div></header>
+<main><section id="downloads"><h2 data-ru="Скачать">Downloads</h2>
+<p data-ru="Для работы нужны PipeWire, pipewire-pulse и Qt 6. Выберите архитектуру и формат пакета.">Requires PipeWire, pipewire-pulse and Qt 6. Choose your architecture and package format.</p>
+<label class="row"><strong data-ru="Архитектура">Architecture</strong><select id="arch-choice"><option value="x86_64">x86_64 (Intel / AMD)</option><option value="aarch64">AArch64 (ARM64)</option></select></label>
+<div class="grid">
+<a data-ext="pkg.tar.zst"><b>↓</b>Arch Linux<span>CachyOS · EndeavourOS</span></a>
+<a data-ext="deb"><b>↓</b>DEB<span>Ubuntu 24.04+ · Debian 13+</span></a>
+<a data-ext="rpm"><b>↓</b>RPM<span>Fedora</span></a>
+<a data-ext="tar.gz"><b>↓</b>tar.gz<span>Linux · glibc 2.39+</span></a>
+</div>
+<div class="row"><a id="sums">SHA256</a><a href="https://github.com/EvilToasterDBU/wave-mixer/releases" data-ru="Все версии">All releases</a></div></section>
+<h2 data-ru="Установка">Installation</h2>
+<p data-ru="Откройте терминал в папке с загрузкой и выполните команду для вашего дистрибутива.">Open a terminal in your downloads folder and run the command for your distribution.</p>
+<div id="commands"></div>
+<h2 data-ru="Первый микс">Your first mix</h2>
+<p data-ru="Запустите воспроизведение в приложении. В его строке нажмите + Add под нужным выходом. Зелёный ползунок меняет громкость только для этого выхода. Ctrl+Shift+M открывает граф PipeWire.">Play audio in an app. In its row, click + Add under an output. The green slider adjusts just that route. Ctrl+Shift+M opens the PipeWire graph.</p>
+<p data-ru="Оставьте Wave Mixer в трее, чтобы сохранить уровни. При выходе ненулевые маршруты вернутся к 100%, а маршруты с уровнем 0% отключатся.">Keep Wave Mixer running in the tray to retain levels. Quitting restores nonzero routes to 100% and removes routes set to 0%.</p></main>
+<footer>Wave Mixer · EvilToasterDBU aka toshtaru · GPL-2.0-or-later <a href="https://gitlab.freedesktop.org/rncbc/qpwgraph">qpwgraph · rncbc aka Rui Nuno Capela</a></footer>
+<script>
+const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.2.1/';
+$('sums').href=base+'SHA256SUMS';
+function refresh(){
+ const arch=$('arch-choice').value;
+ $('commands').replaceChildren();
+ document.querySelectorAll('[data-ext]').forEach((a,i)=>{
+ const file='wave-mixer-1.2.1-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
+ a.href=base+file;
+ const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');
+ s.textContent=['Arch Linux','Ubuntu / Debian','Fedora','tar.gz'][i];
+ p.textContent=['sudo pacman -U ./','sudo apt install ./','sudo dnf install ./','tar -xzf '][i]+file+(i===3?'\n./usr/bin/wave-mixer':'');
+ d.append(s,p);$('commands').append(d);
+ });
+}
+$('arch-choice').onchange=refresh; refresh();
+let ru=navigator.language.startsWith('ru');
+function translate(){document.documentElement.lang=ru?'ru':'en';$('lang').textContent=ru?'EN':'RU';document.querySelectorAll('[data-ru]').forEach(e=>{e.dataset.en??=e.textContent;e.textContent=ru?e.dataset.ru:e.dataset.en})}
+$('lang').onclick=()=>{ru=!ru;translate()};translate();
+$('theme').value=initial;$('theme').onchange=e=>{const t=e.target.value;document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;try{localStorage.theme=t}catch{}};
+</script></html>
