@@ -36,36 +36,138 @@ void submit(pa_operation *op) {
     pa_operation_unref(op);
 }
 
-// Prefer the icon advertised by the audio client, then its desktop entry.
+// Audio clients often provide only application.name. Resolve that name through
+// desktop entries before falling back to a generic icon.
+QStringList desktopDataRoots() {
+  QStringList roots = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+  roots << QDir::homePath() + "/.local/share"
+        << QDir::homePath() + "/.local/share/flatpak/exports/share"
+        << "/var/lib/flatpak/exports/share"
+        << "/run/host/share" << "/run/host/usr/share";
+  roots.removeDuplicates();
+  return roots;
+}
+
+QString desktopIconFor(const QStringList &names) {
+  struct DesktopIndex {
+    QHash<QString, QString> ids, classes, labels, binaries;
+    DesktopIndex() {
+      for (const auto &root : desktopDataRoots()) {
+        QDir dir(root + "/applications");
+        const auto files = dir.entryList({"*.desktop"}, QDir::Files, QDir::Name);
+        for (const auto &file : files) {
+          QFile f(dir.filePath(file));
+          if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+          QString icon, label, wm, exec;
+          bool section = false;
+          while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            if (line.startsWith('[')) {
+              if (section) break;
+              section = line == "[Desktop Entry]";
+              continue;
+            }
+            if (!section) continue;
+            if (line.startsWith("Icon=")) icon = line.mid(5);
+            else if (line.startsWith("Name=")) label = line.mid(5);
+            else if (line.startsWith("StartupWMClass=")) wm = line.mid(15);
+            else if (line.startsWith("Exec=")) exec = line.mid(5);
+          }
+          if (icon.isEmpty()) continue;
+          auto insert = [&icon](QHash<QString, QString> &map, QString key) {
+            key = key.trimmed().toCaseFolded();
+            if (!key.isEmpty() && !map.contains(key)) map.insert(key, icon);
+          };
+          insert(ids, file.chopped(8));
+          insert(classes, wm);
+          insert(labels, label);
+          const auto args = QProcess::splitCommand(exec);
+          if (!args.isEmpty() && QFileInfo(args.first()).fileName() != "env")
+            insert(binaries, QFileInfo(args.first()).fileName());
+        }
+      }
+    }
+  };
+  static const DesktopIndex index;
+  for (auto name : names) {
+    name = QFileInfo(name.trimmed()).fileName().toCaseFolded();
+    if (name.endsWith(".desktop")) name.chop(8);
+    if (name.isEmpty()) continue;
+    for (const auto *map : {&index.ids, &index.classes, &index.labels, &index.binaries})
+      if (map->contains(name)) return map->value(name);
+  }
+  return {};
+}
+
+QIcon resolveIconFile(const QString &name) {
+  if (name.isEmpty()) return {};
+  auto valid = [](const QIcon &icon) { return !icon.isNull() && !icon.pixmap(20, 20).isNull(); };
+  if (QFileInfo(name).isAbsolute()) {
+    QIcon icon(name);
+    return valid(icon) ? icon : QIcon();
+  }
+  QIcon themed = QIcon::fromTheme(name);
+  if (valid(themed)) return themed;
+
+  // Some portable builds and sandboxed Qt platforms have no icon theme engine.
+  QStringList themes = {QIcon::themeName(), QIcon::fallbackThemeName()};
+  QSettings kde(QDir::homePath() + "/.config/kdeglobals", QSettings::IniFormat);
+  themes << kde.value("Icons/Theme").toString() << "breeze" << "Adwaita" << "hicolor";
+  themes.removeAll(QString());
+  themes.removeDuplicates();
+  QStringList roots = {QDir::homePath() + "/.icons"};
+  for (const auto &root : desktopDataRoots()) roots << root + "/icons";
+  const QStringList extensions = {".png", ".svg", ".svgz", ".xpm"};
+  for (const auto &theme : themes) {
+    for (const auto &root : roots) {
+      QDir dir(root + "/" + theme);
+      if (!dir.exists()) continue;
+      const auto sizes = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+      for (const auto &size : sizes) {
+        QDir sizeDir(dir.filePath(size));
+        for (const auto &category : {"apps", "applications", "status", "actions", "devices", "places"}) {
+          for (const auto &ext : extensions) {
+            const QString path = sizeDir.filePath(QString(category) + "/" + name + ext);
+            if (QFileInfo::exists(path)) {
+              QIcon icon(path);
+              if (valid(icon)) return icon;
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const auto &root : desktopDataRoots())
+    for (const auto &ext : extensions) {
+      const QString path = root + "/pixmaps/" + name + ext;
+      if (QFileInfo::exists(path)) {
+        QIcon icon(path);
+        if (valid(icon)) return icon;
+      }
+    }
+  return {};
+}
+
 QIcon applicationIcon(const QString &advertised, const QString &appId,
                       const QString &binary, const QString &name) {
   const QStringList candidates = {advertised, appId, QFileInfo(binary).fileName(), name};
   static QHash<QString, QIcon> cache;
   const QString cacheKey = candidates.join(QChar(0x1f));
   if (cache.contains(cacheKey)) return cache.value(cacheKey);
-  QIcon icon;
-  for (QString candidate : candidates) {
-    if (candidate.isEmpty()) continue;
-    if (QFileInfo(candidate).isAbsolute()) icon = QIcon(candidate);
-    if (icon.isNull()) icon = QIcon::fromTheme(candidate);
-    if (icon.isNull() && candidate.endsWith(".desktop", Qt::CaseInsensitive))
-      icon = QIcon::fromTheme(candidate.chopped(8));
-    if (icon.isNull()) {
-      QString desktop = candidate.endsWith(".desktop") ? candidate : candidate + ".desktop";
-      if (!desktop.contains('/')) {
-        const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, desktop);
-        if (!file.isEmpty()) {
-          QSettings entry(file, QSettings::IniFormat);
-          const QString iconName = entry.value("Desktop Entry/Icon").toString();
-          if (!iconName.isEmpty())
-            icon = QFileInfo(iconName).isAbsolute() ? QIcon(iconName) : QIcon::fromTheme(iconName);
-        }
-      }
+  QIcon icon = resolveIconFile(advertised);
+  if (icon.isNull()) icon = resolveIconFile(desktopIconFor(candidates));
+  if (icon.isNull()) {
+    for (const auto &candidate : candidates) {
+      if (candidate.isEmpty()) continue;
+      QString key = candidate;
+      if (key.endsWith(".desktop", Qt::CaseInsensitive)) key.chop(8);
+      icon = resolveIconFile(key);
+      if (icon.isNull()) icon = resolveIconFile(key.toLower());
+      if (!icon.isNull()) break;
     }
-    if (!icon.isNull()) break;
   }
-  if (icon.isNull()) icon = QIcon::fromTheme("application-x-executable",
-      QApplication::style()->standardIcon(QStyle::SP_ComputerIcon));
+  if (icon.isNull()) icon = resolveIconFile("audio-x-generic");
+  if (icon.isNull()) icon = QApplication::style()->standardIcon(QStyle::SP_ComputerIcon);
   cache.insert(cacheKey, icon);
   return icon;
 }
@@ -193,10 +295,11 @@ struct Channel : QFrame {
     }
     applyGain(base);
   }
-  void setAppIcon(const QIcon &icon) {
-    if (!appBadge || appIcon.cacheKey() == icon.cacheKey()) return;
+  bool setAppIcon(const QIcon &icon) {
+    if (!appBadge || appIcon.cacheKey() == icon.cacheKey()) return false;
     appIcon = icon;
     appBadge->setPixmap(icon.pixmap(20, 20));
+    return true;
   }
   void setGrouped(bool grouped) {
     auto box = qobject_cast<QVBoxLayout *>(layout());
@@ -1169,8 +1272,9 @@ class Mixer : public QWidget {
     if (identity.isEmpty()) identity = QString::fromUtf8(app ? app : i->name).trimmed().toLower();
     if (identity.isEmpty()) identity = binary.trimmed().toLower();
     ch->appKey = keyFor({identity});
-    ch->setAppIcon(applicationIcon(prop(PA_PROP_APPLICATION_ICON_NAME), appId, binary,
-                                   QString::fromUtf8(app ? app : i->name)));
+    if (ch->setAppIcon(applicationIcon(prop(PA_PROP_APPLICATION_ICON_NAME), appId, binary,
+                                       QString::fromUtf8(app ? app : i->name))))
+      m->dirty = true;
     m->identify(ch, "input-" + keyFor({appId, name, prop(PA_PROP_MEDIA_ROLE)}),
                 i->volume, i->mute, i->has_volume && i->volume_writable);
     ch->setToolTip(QString::fromUtf8(i->name));

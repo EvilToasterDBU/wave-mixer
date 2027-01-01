@@ -28,7 +28,7 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 .copy.done::before{content:"✓";box-shadow:none;border:0;width:auto;height:auto;margin:0}
 </style>
 <nav><img src="icon.svg" alt=""><strong>Wave Mixer</strong><a href="https://github.com/EvilToasterDBU/wave-mixer">GitHub ↗</a><select id="theme" aria-label="Theme / Тема"><option value="auto" data-ru="◐ Авто">◐ System</option><option value="light" data-ru="☀ Светлая">☀ Light</option><option value="dark" data-ru="☾ Тёмная">☾ Dark</option></select><button id="lang">RU</button></nav>
-<header><div class="hero"><div><div class="tag">Linux · x86_64 / ARM64 · v1.7.1</div><h1>Wave Mixer</h1>
+<header><div class="hero"><div><div class="tag">Linux · x86_64 / ARM64 · v1.7.2</div><h1>Wave Mixer</h1>
 <p data-ru="Настройте звук для наушников, стрима и записи в одном окне. Отправьте игру на все три выхода, а музыку оставьте только в наушниках.">Mix headphones, streaming and recording in one window. Send your game to all three outputs and keep music in your headphones.</p>
 <a class="cta" href="#downloads" data-ru="Скачать для Linux ↓">Download for Linux ↓</a></div>
 <a href="window.png"><img src="window.png" width="960" height="730" style="height:auto" alt="Wave Mixer showing expanded and collapsed source groups alongside individual channels and output routes"></a></div></header>
@@ -57,12 +57,12 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 <p data-ru="Wave Mixer запоминает маршруты, громкость и отключение звука. Для восстановления при входе включите Start at login в меню Mixer. Для Flatpak настройте автозапуск в параметрах рабочего стола. Для работы независимых регуляторов оставьте микшер в трее.">Wave Mixer remembers routes, levels and mute settings. Enable Start at login in the Mixer menu for native packages. For Flatpak, configure startup in your desktop settings. Keep the mixer in the tray for independent send levels.</p></main>
 <footer>Wave Mixer · EvilToasterDBU aka toshtaru · GPL-2.0-or-later <a href="https://gitlab.freedesktop.org/rncbc/qpwgraph">qpwgraph · rncbc aka Rui Nuno Capela</a></footer>
 <script>
-const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.7.1/';
+const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.7.2/';
 $('sums').href=base+'SHA256SUMS';
 function refresh(){
  const arch=$('arch-choice').value;
  document.querySelectorAll('[data-ext]').forEach((a,i)=>{
- const file='wave-mixer-1.7.1-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
+ const file='wave-mixer-1.7.2-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
  a.href=base+file;
 
  });
