@@ -526,6 +526,20 @@ class Mixer : public QWidget {
   QScrollArea *scrollArea = nullptr;
   double horizontalRemainder = 0;
 
+  void pinInputColumn() {
+    if (!scrollArea) return;
+    const int offset = scrollArea->horizontalScrollBar()->value();
+    for (int row = 0; row < grid->rowCount(); ++row) {
+      auto item = grid->itemAtPosition(row, 0);
+      if (!item || !item->widget()) continue;
+      auto widget = item->widget();
+      widget->move(offset, widget->y());
+      widget->raise();
+    }
+  }
+  void schedulePin() {
+    QTimer::singleShot(0, this, [this] { pinInputColumn(); });
+  }
   void watchWheel(QWidget *widget) {
     widget->installEventFilter(this);
     for (auto child : widget->findChildren<QWidget *>())
@@ -1247,6 +1261,7 @@ class Mixer : public QWidget {
       }
       for (auto in : inputs) if (!placed.contains(in->id)) addInputRow(in, row++, true);
       dirty = false;
+      schedulePin();
     }
     for (auto it = routes.begin(); it != routes.end(); ++it) {
       const auto state = pw->audioRoute(it.key().first, it.key().second);
@@ -1495,6 +1510,9 @@ class Mixer : public QWidget {
       draw(ch);
   }
   bool eventFilter(QObject *obj, QEvent *e) override {
+    if (scrollArea && obj == scrollArea->widget() &&
+        (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize))
+      schedulePin();
     if (e->type() == QEvent::Wheel && scrollArea) {
       auto wheel = static_cast<QWheelEvent *>(e);
       auto bar = scrollArea->horizontalScrollBar();
@@ -1537,7 +1555,7 @@ public:
  QWidget#wave{background:#12141b}
  #wave QWidget{color:#e5e8f4;font-size:13px}
  #wave QLabel#brand{font-size:21px;font-weight:700}
- #wave QLabel#caption{font-size:11px;font-weight:700;letter-spacing:2px;color:#969db4}
+ #wave QLabel#caption{background:#12141b;font-size:11px;font-weight:700;letter-spacing:2px;color:#969db4}
  #wave QFrame#strip{background:#222632;border-radius:10px}
  #wave QFrame#strip[grouped="true"]{border-left:3px solid #55ddc1}
  #wave QFrame#strip[groupHeader="true"]{background:#293b40;border:1px solid #40736d}
@@ -1659,6 +1677,8 @@ public:
     graph->setMinimumHeight(32);
     auto scroll = scrollArea = new QScrollArea;
     auto content = new QWidget;
+    connect(scroll->horizontalScrollBar(), &QScrollBar::valueChanged, this,
+            [this](int) { pinInputColumn(); });
     scroll->viewport()->installEventFilter(this);
     content->installEventFilter(this);
     grid->setContentsMargins(0, 0, 0, 0);
