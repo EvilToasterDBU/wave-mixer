@@ -6,6 +6,7 @@
 #include <pulse/pulseaudio.h>
 
 namespace {
+constexpr int MixerColumnWidth = 220;
 void submit(pa_operation *op) {
   if (op)
     pa_operation_unref(op);
@@ -58,7 +59,7 @@ struct Channel : QFrame {
     auto box = new QVBoxLayout(this);
     box->setContentsMargins(11, 7, 11, 7);
     box->setSpacing(4);
-    setMinimumWidth(output ? 152 : 232);
+    setFixedWidth(MixerColumnWidth);
     title->setTextFormat(Qt::PlainText);
     title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     title->setStyleSheet("font-weight:600;color:" + color);
@@ -179,8 +180,6 @@ struct Channel : QFrame {
     title->setProperty("alias", alias);
     const QString name = alias.isEmpty() ? originalName : alias;
     title->setName(name);
-    setMinimumWidth(qBound(output ? 152 : 232,
-        title->fontMetrics().horizontalAdvance(name) + 22, 360));
   }
 };
 
@@ -190,6 +189,7 @@ struct Send : QFrame {
   QLabel *value = new QLabel;
   Send() {
     setObjectName("cell");
+    setFixedWidth(MixerColumnWidth);
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 6, 10, 6);
     layout->setSpacing(4);
@@ -871,8 +871,9 @@ public:
     content->installEventFilter(this);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(7);
-    grid->setAlignment(Qt::AlignTop);
-    auto corner = new QLabel("INPUT CHANNELS     →     OUTPUTS");
+    grid->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    auto corner = new QLabel("INPUTS  →  OUTPUTS");
+    corner->setFixedWidth(MixerColumnWidth);
     corner->setObjectName("caption");
     corner->setAlignment(Qt::AlignCenter);
     grid->addWidget(corner, 0, 0);

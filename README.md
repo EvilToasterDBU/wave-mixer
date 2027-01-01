@@ -42,8 +42,8 @@ port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
 ## Channel names and virtual outputs
 
 Right-click a channel and choose **Rename channel** to set a display name in
-Wave Mixer. Clear the name to restore the original label. Labels expand with
-the channel width and show the full name on hover.
+Wave Mixer. Clear the name to restore the original label. Labels fit the fixed width of
+the channel and show the full name on hover.
 
 Use **Mixer → Create virtual output** or the channel context menu to create
 a stereo virtual sink such as StreamMix or StreamMediaMix. Its monitor is
