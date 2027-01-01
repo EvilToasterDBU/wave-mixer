@@ -433,7 +433,17 @@ struct Send : QFrame {
     connect(gain, &QSlider::valueChanged, this,
             [this](int v) { value->setText(QString::number(v) + "%"); });
   }
+  void setEmpty(bool empty) {
+    if (property("empty").toBool() == empty) return;
+    setProperty("empty", empty);
+    for (QWidget *child : {static_cast<QWidget *>(toggle), static_cast<QWidget *>(mute),
+                           static_cast<QWidget *>(gain), static_cast<QWidget *>(value)})
+      child->setVisible(!empty);
+    style()->unpolish(this);
+    style()->polish(this);
+  }
   void sync(qpwgraph_pipewire::Route state, int volume, bool muted = false) {
+    if (property("empty").toBool()) return;
     const bool active = state == qpwgraph_pipewire::On;
     toggle->setEnabled(state != qpwgraph_pipewire::Unavailable);
     toggle->setChecked(active);
@@ -1114,6 +1124,7 @@ class Mixer : public QWidget {
       watchWheel(b);
       grid->addWidget(b, row, col++);
       groupRoutes.insert({id, out->id}, b);
+      b->setEmpty(groupMembers(id, out->id).isEmpty());
       connect(b->toggle, &QPushButton::clicked, this, [this, id, outId = out->id](bool on) {
         for (const auto &key : groupMembers(id, outId)) {
           auto cell = routes.value(key);
@@ -1200,6 +1211,8 @@ class Mixer : public QWidget {
       const auto state = !available ? qpwgraph_pipewire::Unavailable
           : linked == available ? qpwgraph_pipewire::On
           : linked ? qpwgraph_pipewire::Partial : qpwgraph_pipewire::Off;
+      it.value()->setEmpty(members.isEmpty());
+      if (members.isEmpty()) continue;
       it.value()->sync(state, level, linked > 0 && muted == linked);
       it.value()->mute->setEnabled(linked > 0);
       it.value()->mute->setChecked(linked > 0 && muted == linked);
@@ -1474,6 +1487,7 @@ public:
  #wave QPushButton:checked{background:#903e55}
  #wave QFrame#cell{background:#1d212c;border-radius:8px}
  #wave QFrame#cell:hover{background:#252b39}
+ #wave QFrame#cell[empty="true"],#wave QFrame#cell[empty="true"]:hover{background:#1d212c}
  #wave QFrame#cell[muted="true"]{background:#392229}
  #wave QPushButton#routeMute:checked{background:#b52f45}
  #wave QPushButton#send{background:transparent;color:#929db7;font-size:12px;border-radius:5px}
