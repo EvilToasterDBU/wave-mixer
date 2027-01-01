@@ -34,7 +34,7 @@
    <string>Options</string>
   </property>
   <property name="windowIcon">
-   <iconset resource="qpwgraph.qrc">:/images/qpwgraph.svg</iconset>
+   <iconset resource="qpwgraph.qrc">:/images/wave-mixer.svg</iconset>
   </property>
   <property name="sizeGripEnabled">
    <bool>true</bool>

@@ -1,0 +1,39 @@
+name: Linux packages
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y qt6-base-dev qt6-svg-dev libpipewire-0.3-dev libpulse-dev libasound2-dev ninja-build rpm zstd
+          bash packaging/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.runner }}
+          path: out/
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum wave-mixer-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Wave Mixer $GITHUB_REF_NAME" --notes "Linux x86_64 and ARM64. Requires PipeWire Pulse and Qt 6. Per-route gains apply while Wave Mixer runs. Quitting restores nonzero routes to full level and drops zero-level routes. Based on qpwgraph by Rui Nuno Capela." wave-mixer-* SHA256SUMS
