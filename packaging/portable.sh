@@ -63,6 +63,10 @@ flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flath
 flatpak install --user --noninteractive --no-related flathub org.freedesktop.Platform//$branch org.freedesktop.Sdk//$branch
 flatpak build-init build/sandbox "$id" org.freedesktop.Sdk org.freedesktop.Platform "$branch" --type=app
 cp -r "$root/usr/." build/sandbox/files/
+# Flatpak validates exported icons through the host image loaders.
+rm "build/sandbox/files/share/icons/hicolor/scalable/apps/$id.svg"
+mkdir -p build/sandbox/files/share/icons/hicolor/256x256/apps
+rsvg-convert -w 256 -h 256 src/images/wave-mixer.svg -o "build/sandbox/files/share/icons/hicolor/256x256/apps/$id.png"
 cp "$root/AppRun" build/sandbox/files/bin/start-wave
 sed -i 's|)/usr|)/..|' build/sandbox/files/bin/start-wave
 sed -i 's/^Exec=.*/Exec=start-wave/' "build/sandbox/files/share/applications/$id.desktop"
