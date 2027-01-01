@@ -1111,16 +1111,27 @@ class Mixer : public QWidget {
     const QString name = groupName(id);
     int count = 0;
     for (auto in : inputs) if (groupOf(in->profile) == id) ++count;
-    expand->setIcon(groupHeaderIcon(groupIcon(id)));
-    expand->setIconSize(QSize(48, 24));
-    const QString suffix = " (" + QString::number(count) + ")";
-    const QString arrow = expanded ? "▾  " : "▸  ";
-    const auto metrics = expand->fontMetrics();
-    const int available = MixerColumnWidth - 22 - 26 - top->spacing() - 48 - 14
-        - metrics.horizontalAdvance(arrow + suffix);
-    const QString visibleName = metrics.elidedText(name, Qt::ElideRight, qMax(12, available));
-    expand->setText(arrow + visibleName + suffix);
-    expand->setToolTip(name + suffix);
+    auto heading = new QHBoxLayout(expand);
+    heading->setContentsMargins(3, 1, 3, 1);
+    heading->setSpacing(3);
+    auto icon = new QLabel;
+    icon->setPixmap(groupHeaderIcon(groupIcon(id)).pixmap(48, 24));
+    icon->setFixedSize(48, 24);
+    auto arrow = new QLabel(expanded ? "▾" : "▸");
+    auto title = new ChannelTitle;
+    title->setTextFormat(Qt::PlainText);
+    title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    title->setName(name);
+    auto countLabel = new QLabel("(" + QString::number(count) + ")");
+    for (auto child : {static_cast<QWidget *>(icon), static_cast<QWidget *>(arrow),
+                       static_cast<QWidget *>(title), static_cast<QWidget *>(countLabel)})
+      child->setAttribute(Qt::WA_TransparentForMouseEvents);
+    heading->addWidget(icon);
+    heading->addWidget(arrow);
+    heading->addWidget(title, 1);
+    heading->addWidget(countLabel);
+    expand->setToolTip(name + " (" + QString::number(count) + ")");
+    expand->setAccessibleName(name + " (" + QString::number(count) + ")");
     expand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     top->addWidget(expand, 1);
     auto mute = new QPushButton;
