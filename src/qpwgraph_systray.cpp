@@ -33,6 +33,9 @@
 #include <QFileInfo>
 
 #include <QApplication>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStyleHints>
 
 
 //----------------------------------------------------------------------------
@@ -42,11 +45,11 @@
 qpwgraph_systray::qpwgraph_systray ( qpwgraph_main *main )
 	: QSystemTrayIcon(main), m_main(main)
 {
-	// Set things as inherited...
-#if QT_VERSION < QT_VERSION_CHECK(6, 1, 0)
-	QSystemTrayIcon::setIcon(QIcon(":/images/wave-mixer.svg"));
-#else
-	QSystemTrayIcon::setIcon(m_main->windowIcon().pixmap(32, 32));
+	updateTrayIcon();
+	m_menu.installEventFilter(this);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+	connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged,
+		this, &qpwgraph_systray::updateTrayIcon);
 #endif
 	QSystemTrayIcon::setToolTip(m_main->windowTitle());
 
@@ -71,6 +74,45 @@ qpwgraph_systray::qpwgraph_systray ( qpwgraph_main *main )
 		SLOT(patchbayPresetTriggered(QAction *)));
 
 	QSystemTrayIcon::show();
+}
+
+
+// Use the desktop scheme independently of the mixer's dark stylesheet.
+void qpwgraph_systray::updateTrayIcon()
+{
+	bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+	const auto scheme = qApp->styleHints()->colorScheme();
+	if (scheme != Qt::ColorScheme::Unknown)
+		dark = scheme == Qt::ColorScheme::Dark;
+#endif
+	QPainterPath waves;
+	for (int y : {18, 32, 46}) {
+		waves.moveTo(7, y);
+		waves.quadTo(19.5, y - 10, 32, y);
+		waves.quadTo(44.5, y + 10, 57, y);
+	}
+
+	QIcon icon;
+	for (int size : {16, 22, 24, 32, 48, 64, 128}) {
+		QPixmap pixmap(size, size);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.scale(size / 64.0, size / 64.0);
+		painter.setPen(QPen(dark ? Qt::white : Qt::black, 6, Qt::SolidLine, Qt::RoundCap));
+		painter.drawPath(waves);
+		painter.end();
+		icon.addPixmap(pixmap);
+	}
+	setIcon(icon);
+}
+
+bool qpwgraph_systray::eventFilter(QObject *object, QEvent *event)
+{
+	if (object == &m_menu && event->type() == QEvent::ApplicationPaletteChange)
+		updateTrayIcon();
+	return QSystemTrayIcon::eventFilter(object, event);
 }
 
 

@@ -72,11 +72,13 @@ signals:
 	void patchbayPresetChanged(int index);
 
 protected:
+	bool eventFilter(QObject *object, QEvent *event) override;
 
 	// Destroy the patchbay presets menu.
 	void clearPatchbayPresets();
 
 private:
+	void updateTrayIcon();
 
 	qpwgraph_main *m_main;
 
