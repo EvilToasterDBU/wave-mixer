@@ -56,10 +56,10 @@ qpwgraph_application::qpwgraph_application ( int& argc, char **argv )
 	, m_remote_name("pipewire-0")
 {
 	QApplication::setApplicationName(PROJECT_NAME);
-	QApplication::setApplicationDisplayName(PROJECT_DESCRIPTION);
+	QApplication::setApplicationDisplayName("Wave Mixer");
 
 	QApplication::setDesktopFileName(
-		QString("org.rncbc.%1").arg(PROJECT_NAME));
+		QString("su.toshta.%1").arg(PROJECT_NAME));
 
 	QApplication::setApplicationVersion(PROJECT_VERSION);
 }

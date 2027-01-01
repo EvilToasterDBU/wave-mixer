@@ -115,24 +115,9 @@ endif ()
 
 install (TARGETS ${PROJECT_NAME} RUNTIME
   DESTINATION ${CMAKE_INSTALL_BINDIR})
-install (FILES images/${PROJECT_NAME}.png
-  RENAME org.rncbc.${PROJECT_NAME}.png
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/32x32/apps)
-install (FILES images/${PROJECT_NAME}.svg
-  RENAME org.rncbc.${PROJECT_NAME}.svg
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install (FILES appdata/org.rncbc.${PROJECT_NAME}.desktop
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install (FILES appdata/org.rncbc.${PROJECT_NAME}.metainfo.xml
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
-install (FILES mimetypes/org.rncbc.${PROJECT_NAME}.xml
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
-install (FILES mimetypes/org.rncbc.${PROJECT_NAME}.application-x-${PROJECT_NAME}-patchbay.png
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/32x32/mimetypes)
-install (FILES mimetypes/org.rncbc.${PROJECT_NAME}.application-x-${PROJECT_NAME}-patchbay.svg
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/mimetypes)
-install (FILES man1/${PROJECT_NAME}.1
-  DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+install (FILES images/wave-mixer.svg RENAME su.toshta.wave-mixer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install (FILES appdata/su.toshta.wave-mixer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install (FILES ../LICENSE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/wave-mixer)
 
 
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)

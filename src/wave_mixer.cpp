@@ -390,6 +390,24 @@ public:
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(24, 18, 24, 16);
     layout->setSpacing(12);
+    auto menus = new QMenuBar(this);
+    menus->setNativeMenuBar(false);
+    auto mixer = menus->addMenu(tr("&Mixer"));
+    mixer->addAction(win->findChild<QAction *>("graphOptionsAction"));
+    mixer->addAction(tr("Minimize"), win, &QWidget::showMinimized);
+    mixer->addSeparator();
+    mixer->addAction(win->findChild<QAction *>("graphQuitAction"));
+    auto view = menus->addMenu(tr("&View"));
+    view->addAction(tr("PipeWire Graph"), this, &QWidget::hide);
+    view->addAction(win->findChild<QAction *>("viewFullscreenAction"));
+    auto help = menus->addMenu(tr("&Help"));
+    help->addAction(tr("Project and releases"), this, [] {
+      QDesktopServices::openUrl(QUrl("https://github.com/EvilToasterDBU/wave-mixer"));
+    });
+    help->addAction(win->findChild<QAction *>("helpAboutAction"));
+    help->addAction(win->findChild<QAction *>("helpAboutQtAction"));
+    menus->setStyleSheet("QMenuBar,QMenu{background:#222632;color:#eef1fa} QMenuBar::item,QMenu::item{padding:6px 12px} QMenuBar::item:selected,QMenu::item:selected{background:#405070}");
+    layout->setMenuBar(menus);
     auto header = new QHBoxLayout;
     auto brand = new QLabel("≋  Wave Mixer");
     brand->setObjectName("brand");

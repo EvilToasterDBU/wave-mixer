@@ -31,7 +31,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>qpwgraph</string>
+   <string>Wave Mixer</string>
   </property>
   <property name="windowIcon">
    <iconset resource="qpwgraph.qrc">:/images/qpwgraph.svg</iconset>

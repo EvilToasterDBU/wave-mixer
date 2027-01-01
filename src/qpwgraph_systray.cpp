@@ -44,7 +44,7 @@ qpwgraph_systray::qpwgraph_systray ( qpwgraph_main *main )
 {
 	// Set things as inherited...
 #if QT_VERSION < QT_VERSION_CHECK(6, 1, 0)
-	QSystemTrayIcon::setIcon(QIcon(":/images/qpwgraph.png"));
+	QSystemTrayIcon::setIcon(QIcon(":/images/wave-mixer.svg"));
 #else
 	QSystemTrayIcon::setIcon(m_main->windowIcon().pixmap(32, 32));
 #endif

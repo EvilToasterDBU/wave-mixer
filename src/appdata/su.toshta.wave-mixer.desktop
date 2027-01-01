@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Wave Mixer
+Version=1.0
+GenericName=Audio Mixer
+Comment=Mix and route PipeWire audio
+Exec=wave-mixer %f
+Icon=su.toshta.wave-mixer
+Categories=AudioVideo;Audio;Video;Midi;X-Alsa;X-PipeWire;Qt;
+MimeType=application/x-qpwgraph-patchbay;
+Keywords=PipeWire;MIDI;ALSA;JACK;Qt;
+Terminal=false
+Type=Application

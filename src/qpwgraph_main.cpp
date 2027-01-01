@@ -110,7 +110,7 @@ qpwgraph_main::qpwgraph_main (
 	// Setup UI struct...
 	m_ui.setupUi(this);
 #if QT_VERSION < QT_VERSION_CHECK(6, 1, 0)
-	QMainWindow::setWindowIcon(QIcon(":/images/qpwgraph.png"));
+	QMainWindow::setWindowIcon(QIcon(":/images/wave-mixer.svg"));
 #endif
 	m_config = new qpwgraph_config(PROJECT_DOMAIN, "qpwgraph-wave");
 
@@ -1135,7 +1135,7 @@ void qpwgraph_main::viewFullscreen ( bool on )
 // Help menu slots.
 void qpwgraph_main::helpAbout (void)
 {
-	static const QString title     = PROJECT_NAME;
+	static const QString title     = "Wave Mixer";
 	static const QString version   = PROJECT_VERSION;
 	static const QString subtitle  = PROJECT_DESCRIPTION;
 	static const QString website   = PROJECT_HOMEPAGE_URL;
@@ -1181,6 +1181,7 @@ void qpwgraph_main::helpAbout (void)
 	text += tr("Website") + ": <a href=\"" + website + + "\">" + website + "</a><br />\n";
 	text += "<br />\n";
 	text += "<small>";
+	text += "Wave Mixer by EvilToasterDBU aka toshtaru<br />Based on <a href=\"https://gitlab.freedesktop.org/rncbc/qpwgraph\">qpwgraph</a><br />";
 	text += copyright + "<br />\n";
 	text += "<br />\n";
 	text += tr("This program is free software; you can redistribute it and/or modify it") + "<br />\n";

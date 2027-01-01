@@ -1,36 +1,14 @@
 cmake_minimum_required (VERSION 3.15)
 
-project(qpwgraph
-  VERSION 1.1.0
-  DESCRIPTION "A PipeWire Graph Qt GUI Interface"
-  HOMEPAGE_URL "https://gitlab.freedesktop.org/rncbc/qpwgraph"
+project(wave-mixer
+  VERSION 1.2.0
+  DESCRIPTION "PipeWire audio mixer and routing matrix"
+  HOMEPAGE_URL "https://github.com/EvilToasterDBU/wave-mixer"
   LANGUAGES C CXX)
 
 set (PROJECT_COPYRIGHT "Copyright (C) 2021-2026, rncbc aka Rui Nuno Capela. All rights reserved.")
 set (PROJECT_DOMAIN    "rncbc.org")
 
-execute_process (
-  COMMAND git describe --tags --dirty --abbrev=6
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  OUTPUT_VARIABLE GIT_DESCRIBE_OUTPUT
-  RESULT_VARIABLE GIT_DESCRIBE_RESULT
-  OUTPUT_STRIP_TRAILING_WHITESPACE)
-if (GIT_DESCRIBE_RESULT EQUAL 0)
-  set (GIT_VERSION "${GIT_DESCRIBE_OUTPUT}")
-  string (REGEX REPLACE "^[^0-9]+" "" GIT_VERSION "${GIT_VERSION}")
-  string (REGEX REPLACE "-g"   "git." GIT_VERSION "${GIT_VERSION}")
-  string (REGEX REPLACE "[_|-]"   "." GIT_VERSION "${GIT_VERSION}")
-  execute_process (
-    COMMAND git rev-parse --abbrev-ref HEAD
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    OUTPUT_VARIABLE GIT_REVPARSE_OUTPUT
-    RESULT_VARIABLE GIT_REVPARSE_RESULT
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if (GIT_REVPARSE_RESULT EQUAL 0 AND NOT GIT_REVPARSE_OUTPUT STREQUAL "main")
-    set (GIT_VERSION "${GIT_VERSION} [${GIT_REVPARSE_OUTPUT}]")
-  endif ()
-  set (PROJECT_VERSION "${GIT_VERSION}")
-endif ()
 
 
 if (CMAKE_BUILD_TYPE MATCHES "Debug")
@@ -99,3 +77,14 @@ show_option ("  System-tray icon support . . . . . . . . . . . . ." CONFIG_SYSTE
 message     ("")
 show_option ("  Unique/Single instance support . . . . . . . . . ." CONFIG_XUNIQUE)
 message   ("\n  Install prefix . . . . . . . . . . . . . . . . . .: ${CMAKE_INSTALL_PREFIX}\n")
+
+set(CPACK_PACKAGE_CONTACT "EvilToasterDBU <evil@toshta.ru>")
+set(CPACK_PACKAGE_VENDOR "Wave Mixer")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "PipeWire audio mixer with independent send levels")
+set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "pipewire-pulse, libqt6svg6")
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-2.0-or-later")
+set(CPACK_RPM_PACKAGE_REQUIRES "pipewire-pulseaudio, qt6-qtsvg")
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION "/usr/share/icons/hicolor" "/usr/share/icons/hicolor/scalable" "/usr/share/icons/hicolor/scalable/apps" "/usr/share/licenses")
+include(CPack)

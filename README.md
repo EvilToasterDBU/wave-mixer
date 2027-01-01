@@ -1,61 +1,35 @@
-# qpwgraph - A PipeWire Graph Qt GUI Interface
+# Wave Mixer
 
-![Screenshot](src/images/qpwgraph_screenshot-5.png)
+PipeWire mixer for Linux by EvilToasterDBU aka toshtaru. Based on [qpwgraph](https://gitlab.freedesktop.org/rncbc/qpwgraph) by rncbc aka Rui Nuno Capela. GPL-2.0-or-later.
 
-  **qpwgraph** is a graph manager dedicated to [PipeWire](https://pipewire.org),
-  using the [Qt C++ framework](https://qt.io), based and pretty much like the
-  same of [QjackCtl](https://qjackctl.sourceforge.io).
+[Download for Linux](https://github.com/EvilToasterDBU/wave-mixer/releases/latest) · [Upstream documentation](UPSTREAM.md)
 
-  Source code repository: https://gitlab.freedesktop.org/rncbc/qpwgraph
+Local branch based on qpwgraph 1.1.0. Install the upstream build dependencies,
+libpulse development headers and Ninja. Run PipeWire with pipewire-pulse.
 
-  Upstream author: Rui Nuno Capela <rncbc@rncbc.org>.
+```sh
+cmake -S . -B build -G Ninja
+cmake --build build
+./build/src/wave-mixer
+```
 
-## Prerequisites
+## Routing matrix
 
-  **qpwgraph** software prerequisites for building are a C++20 compiler
-  (_g++_), the [Qt C++ framework](https://qt.io) (_qt6-qtbase-devel_ or
-  _qt5-qtbase-devel_) and of course the [PipeWire API](https://pipewire.org)
-  C development libraries and headers (_pipewire-devel_).
+Rows are playback streams. Columns are physical and virtual sinks. Click + to
+add a direct PipeWire route. Click Linked to disconnect only that pair.
+Complete fills in missing matching channels. A dash means no compatible
+ports are available. Hover over names for their full text.
 
-  Optionally on build configure time, [ALSA](https://www.alsa-project.org)
-  development libraries and headers (_alsa-devel_) are also required if
-  ALSA MIDI (Sequencer) support is desired (`cmake -DCONFIG_ALSA_MIDI=[1|ON]`...).
+Stream gain and mute affect every destination on the row. Output gain and
+mute affect every source on the column. The green slider in each linked cell
+scales just that route. 50% means half the signal amplitude (about -6 dB).
+0% silences the route without disconnecting it. Use Linked to remove the route.
 
-## Building
+The first adjustment inserts a session-local PipeWire DSP node for the route.
+It stays active in the graph and tray. **Quitting the application restores
+nonzero sends to direct links at 100% and removes zero-level sends.** Keep
+the application running to retain the mix. Links live in the current PipeWire graph and may disappear
+when an application recreates a stream or the session manager changes routes.
 
-  **qpwgraph** uses the [CMake](https://cmake.org) build system, version
-  3.15 or newer.
-
-  On the source distribution top directory:
-
-    cmake [-DCMAKE_INSTALL_PREFIX=<prefix>] -B build
-    cmake --build build [--parallel <Njobs>]
-
-  After successful build you may test run it immediately as follows:
-
-    build/src/qpwgraph
-
-  If you may install it permanently, then run, optionally as root:
-
-    [sudo] cmake --install build
-
-  Note that the default installation path (\<_prefix_\>) is `/usr/local` .
-
-
-  Enjoy.
-
-## Documentation
-
-  * [User Manual](docs/qpwgraph-user_manual.md)
-  * [How To Use The Patchbay](docs/qpwgraph_patchbay-user_manual.md)
-
-## License
-
-  **qpwgraph** is free, open-source software, distributed under the terms of
-  the GNU General Public License ([GPL](https://www.gnu.org/copyleft/gpl.html))
-  version 2 or later.
-
-## Copyright
-
-  Copyright (C) 2021-2026, rncbc aka Rui Nuno Capela. All rights reserved.
-
+Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
+port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
