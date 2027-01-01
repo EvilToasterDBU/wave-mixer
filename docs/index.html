@@ -72,7 +72,7 @@ sudo apt update
 sudo apt install wave-mixer</pre>
 </details>
 <details><summary>Fedora · DNF</summary>
-<pre>printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=https://wavemixer.toshta.su/packages.asc' | printf '%s\n'  | sudo tee /etc/yum.repos.d/wave-mixer.repo
+<pre>printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=https://wavemixer.toshta.su/packages.asc' | sudo tee /etc/yum.repos.d/wave-mixer.repo
 sudo dnf install wave-mixer</pre>
 </details>
 <p data-ru="Для последующих обновлений используйте обычную команду вашей системы.">For future updates, run your usual system upgrade.</p>
@@ -85,7 +85,7 @@ sudo dnf upgrade      # Fedora</pre>
 <div id="commands"></div>
 <h2 data-ru="Первый микс">Your first mix</h2>
 <p data-ru="Запустите воспроизведение в приложении. В его строке нажмите + Add под нужным выходом. Зелёный ползунок меняет громкость только для этого выхода. Ctrl+Shift+M открывает граф PipeWire.">Play audio in an app. In its row, click + Add under an output. The green slider adjusts just that route. Ctrl+Shift+M opens the PipeWire graph.</p>
-<p data-ru="Wave Mixer запоминает маршруты, громкость и отключение звука. Для восстановления при входе в систему включите автозапуск в меню Mixer. Для работы независимых регуляторов оставьте микшер в трее.">Wave Mixer remembers routes, levels and mute settings. Enable login startup in the Mixer menu to restore them after reboot. Keep the mixer in the tray for independent send levels.</p></main>
+<p data-ru="Wave Mixer запоминает маршруты, громкость и отключение звука. Для восстановления при входе включите Start at login в меню Mixer. Для Flatpak настройте автозапуск в параметрах рабочего стола. Для работы независимых регуляторов оставьте микшер в трее.">Wave Mixer remembers routes, levels and mute settings. Enable Start at login in the Mixer menu for native packages. For Flatpak, configure startup in your desktop settings. Keep the mixer in the tray for independent send levels.</p></main>
 <footer>Wave Mixer · EvilToasterDBU aka toshtaru · GPL-2.0-or-later <a href="https://gitlab.freedesktop.org/rncbc/qpwgraph">qpwgraph · rncbc aka Rui Nuno Capela</a></footer>
 <script>
 const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.3.0/';

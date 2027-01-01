@@ -25,11 +25,16 @@ mute affect every source on the column. The green slider in each linked cell
 scales just that route. 50% means half the signal amplitude (about -6 dB).
 0% silences the route without disconnecting it. Use Linked to remove the route.
 
-The first adjustment inserts a session-local PipeWire DSP node for the route.
-It stays active in the graph and tray. **Quitting the application restores
-nonzero sends to direct links at 100% and removes zero-level sends.** Keep
-the application running to retain the mix. Links live in the current PipeWire graph and may disappear
-when an application recreates a stream or the session manager changes routes.
+Wave Mixer saves routes, levels and mute settings and reapplies them when
+matching streams and outputs return. Device and stream changes are detected
+automatically, including while the window is hidden. Enable **Mixer → Start at
+login** for native installations to restore the mix after reboot. For Flatpak,
+configure startup in your desktop settings. Independent send levels require
+Wave Mixer to remain running in the tray. On exit, nonzero sends become direct
+links at 100% and zero-level sends are disconnected until the next start.
+
+Streams are matched by application identity, name and media role. Multiple
+identical streams may be matched in discovery order.
 
 Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
 port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
@@ -84,7 +89,7 @@ sudo apt install wave-mixer
 
 ```sh
 sudo install -m 644 wave-mixer.asc /etc/pki/rpm-gpg/wave-mixer.asc
-printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc' | printf '%s\n'  | sudo tee /etc/yum.repos.d/wave-mixer.repo
+printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc' | sudo tee /etc/yum.repos.d/wave-mixer.repo
 sudo dnf install wave-mixer
 ```
 
