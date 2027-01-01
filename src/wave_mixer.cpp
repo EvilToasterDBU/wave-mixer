@@ -232,6 +232,14 @@ class Mixer : public QWidget {
   QSet<uint32_t> seen;
   qpwgraph_pipewire *pw;
   QGridLayout *grid = new QGridLayout;
+  QScrollArea *scrollArea = nullptr;
+  double horizontalRemainder = 0;
+
+  void watchWheel(QWidget *widget) {
+    widget->installEventFilter(this);
+    for (auto child : widget->findChildren<QWidget *>())
+      child->installEventFilter(this);
+  }
   using Pair = QPair<uint, uint>;
   QMap<Pair, Send *> routes;
   // The graph uses transient serials. Only persistent device and application
@@ -501,6 +509,7 @@ class Mixer : public QWidget {
         for (auto out : outputs) {
           Pair key(in->id, out->id);
           auto b = new Send;
+          watchWheel(b);
           auto label = in->title->toolTip() + " → " + out->title->toolTip();
           b->setToolTip(label);
           b->gain->setAccessibleName(label);
@@ -548,6 +557,7 @@ class Mixer : public QWidget {
                                          "#ffb875", "#ff89ab"};
       auto strip =
           new Channel(ctx, id, out, colors.at(map.size() % colors.size()));
+      watchWheel(strip);
       strip->menuRequested = [this](Channel *ch, QPoint pos) { channelMenu(ch, pos); };
       map.insert(id, strip);
       dirty = true;
@@ -727,7 +737,26 @@ class Mixer : public QWidget {
       draw(ch);
   }
   bool eventFilter(QObject *obj, QEvent *e) override {
-    if (e->type() == QEvent::ContextMenu && obj != parentWidget()) {
+    if (e->type() == QEvent::Wheel && scrollArea) {
+      auto wheel = static_cast<QWheelEvent *>(e);
+      auto bar = scrollArea->horizontalScrollBar();
+      if (wheel->modifiers().testFlag(Qt::ShiftModifier) &&
+          bar->maximum() > bar->minimum()) {
+        const auto pixels = wheel->pixelDelta();
+        const auto angles = wheel->angleDelta();
+        double delta = !pixels.isNull() ? (pixels.x() ? pixels.x() : pixels.y())
+            : (angles.x() ? angles.x() : angles.y()) / 120.0 *
+              bar->singleStep() * QApplication::wheelScrollLines();
+        horizontalRemainder += delta;
+        const int steps = int(horizontalRemainder);
+        horizontalRemainder -= steps;
+        bar->setValue(bar->value() - steps);
+        e->accept();
+        return true;
+      }
+    }
+    if (e->type() == QEvent::ContextMenu && scrollArea &&
+        (obj == scrollArea->viewport() || obj == scrollArea->widget())) {
       backgroundMenu(static_cast<QContextMenuEvent *>(e)->globalPos());
       e->accept();
       return true;
@@ -836,7 +865,7 @@ public:
     header->addWidget(graph);
     layout->addLayout(header);
     graph->setMinimumHeight(32);
-    auto scroll = new QScrollArea;
+    auto scroll = scrollArea = new QScrollArea;
     auto content = new QWidget;
     scroll->viewport()->installEventFilter(this);
     content->installEventFilter(this);
