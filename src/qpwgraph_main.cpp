@@ -109,6 +109,7 @@ qpwgraph_main::qpwgraph_main (
 {
 	// Setup UI struct...
 	m_ui.setupUi(this);
+	setWindowTitle(QStringLiteral("Wave Mixer"));
 #if QT_VERSION < QT_VERSION_CHECK(6, 1, 0)
 	QMainWindow::setWindowIcon(QIcon(":/images/wave-mixer.svg"));
 #endif
@@ -1464,10 +1465,8 @@ void qpwgraph_main::stabilize (void)
 	const bool is_dirty
 		= (patchbay && patchbay->isDirty());
 
-	// Update window title.
-	QString title = patchbayFileName();
-	if (is_dirty)
-		title += ' ' + tr("[modified]");
+	// The graph patchbay name is not a mixer window title.
+	const QString title = QStringLiteral("Wave Mixer");
 	setWindowTitle(title);
 #ifdef CONFIG_SYSTEM_TRAY
 	if (m_systray) m_systray->setToolTip(title);

@@ -39,6 +39,21 @@ identical streams may be matched in discovery order.
 Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
 port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
 
+## Channel names and virtual outputs
+
+Right-click a channel and choose **Rename channel** to set a display name in
+Wave Mixer. Clear the name to restore the original label. Labels expand with
+the channel width and show the full name on hover.
+
+Use **Mixer → Create virtual output** or the channel context menu to create
+a stereo virtual sink such as StreamMix or StreamMediaMix. Its monitor is
+available to recording applications as a source. Wave Mixer recreates its
+virtual outputs when it starts if they are missing. Right-click a virtual
+output to remove it and its active connections. Creation requires
+pipewire-pulse with support for module-null-sink. Renaming a channel changes
+its Wave Mixer label, while the virtual device retains its original system
+name.
+
 ## Установка и обновления / Package updates
 
 Для x86_64 и ARM64 выберите свой дистрибутив и выполните команды один раз.

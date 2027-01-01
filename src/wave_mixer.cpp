@@ -2,6 +2,7 @@
 #include "qpwgraph_pipewire.h"
 #include <QtWidgets>
 #include <cmath>
+#include <functional>
 #include <pulse/pulseaudio.h>
 
 namespace {
@@ -9,6 +10,23 @@ void submit(pa_operation *op) {
   if (op)
     pa_operation_unref(op);
 }
+
+struct ChannelTitle : QLabel {
+  QString fullName;
+  void updateText() {
+    setText(fontMetrics().elidedText(fullName, Qt::ElideRight, width()));
+  }
+  void setName(const QString &name) {
+    if (fullName == name) return;
+    fullName = name;
+    setToolTip(name);
+    updateText();
+  }
+  void resizeEvent(QResizeEvent *event) override {
+    QLabel::resizeEvent(event);
+    updateText();
+  }
+};
 
 struct Channel : QFrame {
   pa_context *context;
@@ -20,7 +38,11 @@ struct Channel : QFrame {
   pa_cvolume volume{};
   pa_stream *meter = nullptr;
   QString device;
-  QLabel *title = new QLabel, *value = new QLabel;
+  ChannelTitle *title = new ChannelTitle;
+  QLabel *value = new QLabel;
+  QString originalName, virtualName;
+  uint32_t ownerModule = PA_INVALID_INDEX;
+  std::function<void(Channel *, QPoint)> menuRequested;
   QPushButton *mute = new QPushButton("Mute");
   QProgressBar *peak = new QProgressBar;
   QSlider *gain;
@@ -38,7 +60,7 @@ struct Channel : QFrame {
     box->setSpacing(4);
     setMinimumWidth(output ? 152 : 232);
     title->setTextFormat(Qt::PlainText);
-    title->setFixedWidth(output ? 130 : 210);
+    title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     title->setStyleSheet("font-weight:600;color:" + color);
     box->addWidget(title);
     gain = new QSlider(Qt::Horizontal);
@@ -75,6 +97,18 @@ struct Channel : QFrame {
                     : pa_context_set_sink_input_mute(context, id, on, nullptr,
                                                      nullptr));
     });
+    for (auto child : findChildren<QWidget *>()) child->installEventFilter(this);
+  }
+  bool eventFilter(QObject *obj, QEvent *event) override {
+    if (event->type() == QEvent::ContextMenu && menuRequested) {
+      menuRequested(this, static_cast<QContextMenuEvent *>(event)->globalPos());
+      return true;
+    }
+    return QFrame::eventFilter(obj, event);
+  }
+  void contextMenuEvent(QContextMenuEvent *event) override {
+    if (menuRequested) menuRequested(this, event->globalPos());
+    event->accept();
   }
   ~Channel() override { stopMeter(); }
   void stopMeter() {
@@ -129,9 +163,8 @@ struct Channel : QFrame {
       stopMeter();
   }
   void sync(QString name, const pa_cvolume &vol, bool muted) {
-    title->setText(
-        title->fontMetrics().elidedText(name, Qt::ElideRight, title->width()));
-    title->setToolTip(name);
+    originalName = name;
+    displayName(title->property("alias").toString());
     if (gain->isSliderDown() || (pending.isValid() && pending.elapsed() < 350))
       return;
     volume = vol;
@@ -141,6 +174,13 @@ struct Channel : QFrame {
     value->setText(QString::number(v) + "%");
     mute->setChecked(muted);
     mute->setText(muted ? "×" : "♪");
+  }
+  void displayName(const QString &alias) {
+    title->setProperty("alias", alias);
+    const QString name = alias.isEmpty() ? originalName : alias;
+    title->setName(name);
+    setMinimumWidth(qBound(output ? 152 : 232,
+        title->fontMetrics().horizontalAdvance(name) + 22, 360));
   }
 };
 
@@ -202,6 +242,139 @@ class Mixer : public QWidget {
   bool rescan = true;
   QElapsedTimer scanClock, requestClock, graphClock, reconnectClock;
   QElapsedTimer meterClock;
+  QElapsedTimer virtualRetry;
+  struct VirtualRequest {
+    Mixer *mixer;
+    QString key, name;
+  };
+  QSet<VirtualRequest *> virtualRequests;
+
+  static QByteArray virtualArgs(const QString &key, const QString &name) {
+    // Names are validated before storage. Quote the property list for Pulse.
+    return QString("sink_name=%1 sink_properties=\"device.description='%2'\"")
+        .arg(key, name).toUtf8();
+  }
+  static void virtualCreated(pa_context *, uint32_t index, void *data) {
+    auto req = static_cast<VirtualRequest *>(data);
+    auto m = req->mixer;
+    if (index != PA_INVALID_INDEX) {
+      m->mix.setValue("virtuals/" + req->key, req->name);
+      m->mix.sync();
+      m->rescan = true;
+    } else {
+      m->status->setText(tr("Could not create virtual output"));
+    }
+    m->virtualRequests.remove(req);
+    delete req;
+  }
+  static void virtualRemoved(pa_context *, int success, void *data) {
+    auto req = static_cast<VirtualRequest *>(data);
+    auto m = req->mixer;
+    if (success) {
+      m->mix.remove("virtuals/" + req->key);
+      m->mix.remove("output-" + keyFor({req->key}));
+      m->mix.sync();
+      m->rescan = true;
+    } else {
+      m->status->setText(tr("Could not remove virtual output"));
+    }
+    m->virtualRequests.remove(req);
+    delete req;
+  }
+  void createVirtual() {
+    if (!ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, tr("Create virtual output"),
+        tr("Output name"), QLineEdit::Normal, "StreamMix", &ok).trimmed();
+    if (!ok) return;
+    static const QRegularExpression valid("^[\\p{L}\\p{N} _.-]{1,48}$");
+    if (!valid.match(name).hasMatch()) {
+      QMessageBox::warning(this, tr("Invalid name"),
+          tr("Use 1–48 letters, numbers, spaces, dots, underscores or hyphens."));
+      return;
+    }
+    if (!ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
+    const QString key = "wave_mixer_" + QUuid::createUuid().toString(QUuid::Id128);
+    auto req = new VirtualRequest{this, key, name};
+    virtualRequests.insert(req);
+    auto op = pa_context_load_module(ctx, "module-null-sink",
+        virtualArgs(key, name).constData(), virtualCreated, req);
+    if (!op) {
+      virtualRequests.remove(req);
+      delete req;
+      status->setText(tr("Could not create virtual output"));
+    }
+    submit(op);
+  }
+  void removeVirtual(Channel *ch) {
+    if (!ch || ch->ownerModule == PA_INVALID_INDEX || !ctx) return;
+    QPointer<Channel> guard(ch);
+    const QString key = ch->virtualName;
+    const uint32_t module = ch->ownerModule;
+    if (QMessageBox::question(this, tr("Remove virtual output"),
+          tr("Remove this virtual output and its active connections?")) != QMessageBox::Yes)
+      return;
+    if (!guard || guard->virtualName != key || guard->ownerModule != module ||
+        !ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
+    auto req = new VirtualRequest{this, key, {}};
+    virtualRequests.insert(req);
+    auto op = pa_context_unload_module(ctx, module, virtualRemoved, req);
+    if (!op) {
+      virtualRequests.remove(req);
+      delete req;
+      status->setText(tr("Could not remove virtual output"));
+    }
+    submit(op);
+  }
+  void restoreVirtuals() {
+    if (virtualRetry.isValid() && virtualRetry.elapsed() < 5000) return;
+    virtualRetry.start();
+    mix.beginGroup("virtuals");
+    const auto keys = mix.childKeys();
+    for (const auto &key : keys) {
+      bool exists = false;
+      for (auto out : outputs) if (out->virtualName == key) exists = true;
+      if (!exists) {
+        const QString name = mix.value(key).toString();
+        submit(pa_context_load_module(ctx, "module-null-sink",
+            virtualArgs(key, name).constData(), nullptr, nullptr));
+      }
+    }
+    mix.endGroup();
+  }
+  void channelMenu(Channel *ch, QPoint pos) {
+    QPointer<Channel> guard(ch);
+    QMenu menu(this);
+    auto rename = menu.addAction(tr("Rename channel…"));
+    QAction *remove = nullptr;
+    if (!ch->virtualName.isEmpty() && ch->ownerModule != PA_INVALID_INDEX)
+      remove = menu.addAction(tr("Remove virtual output…"));
+    menu.addSeparator();
+    auto create = menu.addAction(tr("Create virtual output…"));
+    auto selected = menu.exec(pos);
+    if (!guard) return;
+    if (selected == rename) {
+      bool ok = false;
+      const QString name = QInputDialog::getText(this, tr("Rename channel"),
+          tr("Display name (empty restores the original)"), QLineEdit::Normal,
+          ch->title->fullName, &ok).trimmed();
+      if (ok && guard) {
+        mix.setValue(guard->profile + "/alias", name);
+        guard->displayName(name);
+      }
+    } else if (remove && selected == remove) removeVirtual(ch);
+    else if (selected == create) createVirtual();
+  }
+  void backgroundMenu(QPoint pos) {
+    QMenu menu(this);
+    auto create = menu.addAction(tr("Create virtual output…"));
+    create->setEnabled(ctx && pa_context_get_state(ctx) == PA_CONTEXT_READY);
+    if (menu.exec(pos) == create) createVirtual();
+  }
+  void contextMenuEvent(QContextMenuEvent *event) override {
+    backgroundMenu(event->globalPos());
+    event->accept();
+  }
 
   static QString startupFile() {
     return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
@@ -244,6 +417,7 @@ class Mixer : public QWidget {
       profile = key + "-" + QString::number(n);
     claimed.insert(profile);
     ch->profile = profile;
+    ch->displayName(mix.value(profile + "/alias").toString());
     ch->volume = volume;
     const auto volumeKey = profile + "/volume";
     const auto muteKey = profile + "/mute";
@@ -374,6 +548,7 @@ class Mixer : public QWidget {
                                          "#ffb875", "#ff89ab"};
       auto strip =
           new Channel(ctx, id, out, colors.at(map.size() % colors.size()));
+      strip->menuRequested = [this](Channel *ch, QPoint pos) { channelMenu(ch, pos); };
       map.insert(id, strip);
       dirty = true;
     }
@@ -399,6 +574,7 @@ class Mixer : public QWidget {
         m->prune(m->inputs);
       if (end > 0) {
         m->refreshRoutes(true);
+        m->restoreVirtuals();
         m->mix.sync();
       }
       m->busy = false;
@@ -447,6 +623,10 @@ class Mixer : public QWidget {
       return;
     }
     auto ch = m->get(i->index, true);
+    ch->ownerModule = i->owner_module;
+    const QString sinkName = QString::fromUtf8(i->name);
+    ch->virtualName = sinkName.startsWith("wave_mixer_") &&
+        m->mix.contains("virtuals/" + sinkName) ? sinkName : QString();
     ch->sync(QString::fromUtf8(i->description), i->volume, i->mute);
     m->identify(ch, "output-" + keyFor({QString::fromUtf8(i->name)}),
                 i->volume, i->mute, true);
@@ -468,6 +648,9 @@ class Mixer : public QWidget {
       pa_context_unref(ctx);
       ctx = nullptr;
     }
+    qDeleteAll(virtualRequests);
+    virtualRequests.clear();
+    virtualRetry.invalidate();
     busy = false;
     seen.clear();
     requestClock.invalidate();
@@ -544,6 +727,11 @@ class Mixer : public QWidget {
       draw(ch);
   }
   bool eventFilter(QObject *obj, QEvent *e) override {
+    if (e->type() == QEvent::ContextMenu && obj != parentWidget()) {
+      backgroundMenu(static_cast<QContextMenuEvent *>(e)->globalPos());
+      e->accept();
+      return true;
+    }
     if (obj == parentWidget() && e->type() == QEvent::Resize)
       setGeometry(parentWidget()->rect());
     return false;
@@ -594,7 +782,7 @@ public:
     auto menus = new QMenuBar(this);
     menus->setNativeMenuBar(false);
     auto mixer = menus->addMenu(tr("&Mixer"));
-    mixer->addAction(win->findChild<QAction *>("graphOptionsAction"));
+    mixer->addAction(tr("Create virtual output…"), this, &Mixer::createVirtual);
     auto startup = mixer->addAction(tr("Start at login"));
     startup->setCheckable(true);
     startup->setChecked(QFile::exists(startupFile()));
@@ -650,6 +838,8 @@ public:
     graph->setMinimumHeight(32);
     auto scroll = new QScrollArea;
     auto content = new QWidget;
+    scroll->viewport()->installEventFilter(this);
+    content->installEventFilter(this);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(7);
     grid->setAlignment(Qt::AlignTop);
