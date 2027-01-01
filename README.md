@@ -33,3 +33,16 @@ when an application recreates a stream or the session manager changes routes.
 
 Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
 port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
+
+## Package updates
+
+[Connect the signed repository](https://wavemixer.toshta.su/#repositories)
+for pacman, APT or DNF. Both x86_64 and ARM64 are supported.
+Compare the fingerprint of [packages.asc](docs/packages.asc) with
+`259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC` before trusting the key.
+
+For a new release, update VERSION in CMakeLists.txt on main and push the
+matching vX.Y.Z tag. Linux packages builds both architectures. Signed update
+repositories verifies the release, indexes the packages and deploys docs
+plus the generated indexes to GitHub Pages. Run the latter workflow manually
+on main to republish the latest release after website changes.

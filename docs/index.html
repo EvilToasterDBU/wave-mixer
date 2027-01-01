@@ -23,7 +23,7 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 <p data-ru="Настройте звук для наушников, стрима и записи в одном окне. Отправьте игру на все три выхода, а музыку оставьте только в наушниках.">Mix headphones, streaming and recording in one window. Send your game to all three outputs and keep music in your headphones.</p>
 <a class="cta" href="#downloads" data-ru="Скачать для Linux ↓">Download for Linux ↓</a></div>
 <a href="window.png"><img src="window.png" width="960" height="605" style="height:auto" alt="Wave Mixer · PipeWire"></a></div></header>
-<main><section id="downloads"><h2 data-ru="Скачать">Downloads</h2>
+<main><section id="downloads"><a href="#repositories" data-ru="Подключить репозиторий для обновлений ↓">Enable package updates ↓</a><h2 data-ru="Скачать">Downloads</h2>
 <p data-ru="Для работы нужны PipeWire, pipewire-pulse и Qt 6. Выберите архитектуру и формат пакета.">Requires PipeWire, pipewire-pulse and Qt 6. Choose your architecture and package format.</p>
 <label class="row"><strong data-ru="Архитектура">Architecture</strong><select id="arch-choice"><option value="x86_64">x86_64 (Intel / AMD)</option><option value="aarch64">AArch64 (ARM64)</option></select></label>
 <div class="grid">
@@ -33,7 +33,50 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 <a data-ext="tar.gz"><b>↓</b>tar.gz<span>Linux · glibc 2.39+</span></a>
 </div>
 <div class="row"><a id="sums">SHA256</a><a href="https://github.com/EvilToasterDBU/wave-mixer/releases" data-ru="Все версии">All releases</a></div></section>
-<h2 data-ru="Установка">Installation</h2>
+<section id="repositories">
+<h2 data-ru="Обновления через репозиторий">Package repositories</h2>
+<p data-ru="Подключите репозиторий один раз. Новые версии Wave Mixer будут приходить при обновлении системы. Для x86_64 и ARM64 команды одинаковые.">Add the repository once to receive Wave Mixer updates with system upgrades. Use the same commands for x86_64 and ARM64.</p>
+<p><a href="packages.asc" data-ru="Ключ подписи">Signing key</a> · <code style="overflow-wrap:anywhere">259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC</code></p>
+<details open><summary>Arch Linux · CachyOS · EndeavourOS</summary>
+<pre>curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
+sudo pacman-key --add wave-mixer.asc
+sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC
+if ! grep -Fxq '[wave-mixer]' /etc/pacman.conf; then
+  sudo tee -a /etc/pacman.conf &lt;&lt;'REPO'
+
+[wave-mixer]
+SigLevel = Required DatabaseRequired
+Server = https://wavemixer.toshta.su/arch/$arch
+REPO
+fi
+sudo pacman -Syu wave-mixer</pre>
+</details>
+<details><summary>Ubuntu · Debian</summary>
+<pre>sudo install -d -m 755 /etc/apt/keyrings
+curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
+sudo install -m 644 wave-mixer.asc /etc/apt/keyrings/wave-mixer.asc
+echo 'deb [signed-by=/etc/apt/keyrings/wave-mixer.asc] https://wavemixer.toshta.su/apt/ ./' | sudo tee /etc/apt/sources.list.d/wave-mixer.list
+sudo apt update
+sudo apt install wave-mixer</pre>
+</details>
+<details><summary>Fedora · DNF</summary>
+<pre>sudo tee /etc/yum.repos.d/wave-mixer.repo &lt;&lt;'REPO'
+[wave-mixer]
+name=Wave Mixer
+baseurl=https://wavemixer.toshta.su/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://wavemixer.toshta.su/packages.asc
+REPO
+sudo dnf install wave-mixer</pre>
+</details>
+<p data-ru="Для последующих обновлений используйте обычную команду вашей системы.">For future updates, run your usual system upgrade.</p>
+<pre>sudo pacman -Syu      # Arch Linux
+sudo apt upgrade      # Debian / Ubuntu (after sudo apt update)
+sudo dnf upgrade      # Fedora</pre>
+</section>
+<h2 data-ru="Разовая установка">One-time installation</h2>
 <p data-ru="Откройте терминал в папке с загрузкой и выполните команду для вашего дистрибутива.">Open a terminal in your downloads folder and run the command for your distribution.</p>
 <div id="commands"></div>
 <h2 data-ru="Первый микс">Your first mix</h2>
