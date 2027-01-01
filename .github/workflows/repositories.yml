@@ -1,0 +1,46 @@
+name: Signed update repositories
+on:
+  workflow_run:
+    workflows: ['Linux packages']
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: wave-pages
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify the current release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk '/^  VERSION /{print $2;exit}' CMakeLists.txt)
+          tag=v$version
+          test "$(gh release view --json tagName --jq .tagName)" = "$tag"
+          git fetch origin "refs/tags/$tag:refs/tags/$tag" --depth=1
+          git diff --exit-code "$tag" HEAD -- src CMakeLists.txt packaging/build.sh .github/workflows/build.yml
+          gh release download "$tag" --dir input
+          (cd input && sha256sum -c SHA256SUMS)
+          echo "version=$version" >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm apt-utils createrepo-c pacman-package-manager libarchive-tools zstd
+      - name: Sign and validate packages and indexes
+        env:
+          KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent' EXIT
+          printf '%s' "$KEY" | gpg --batch --import
+          unset KEY
+          bash packaging/repositories.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - uses: actions/deploy-pages@v4
