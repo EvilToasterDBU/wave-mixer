@@ -50,8 +50,8 @@ esac
 curl -fsSL --retry 3 -H 'Accept: application/octet-stream' "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o build/runtime
 echo "$hash  build/runtime" | sha256sum -c -
 image=out/$name.AppImage
-cp build/runtime "$image"
-mksquashfs "$root" "$image" -offset "$(stat -c%s build/runtime)" -noappend -comp zstd -processors 2 -no-progress
+mksquashfs "$root" build/appimage.squashfs -noappend -comp zstd -processors 2 -no-progress
+cat build/runtime build/appimage.squashfs > "$image"
 chmod +x "$image"
 APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$image" --version >build/appimage-version.log 2>&1 || { cat build/appimage-version.log; exit 1; }
 cat build/appimage-version.log
