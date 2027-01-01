@@ -51,6 +51,28 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 <p data-ru="Поддерживаются Arch, CachyOS, EndeavourOS, Garuda, Ubuntu 24.04+, Debian 13+ и Fedora на x86_64 и ARM64. На Arch установщик выполняет полное обновление системы.">Supports Arch, CachyOS, EndeavourOS, Garuda, Ubuntu 24.04+, Debian 13+ and Fedora on x86_64 and ARM64. On Arch, the installer performs a full system upgrade.</p>
 <p><a href="install.sh" data-ru="Исходный код установщика">Installer source</a> · <a href="packages.asc" data-ru="Ключ подписи">Signing key</a> · <code style="overflow-wrap:anywhere">259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC</code></p>
 <p data-ru="Обновления приходят через обычный менеджер пакетов системы.">Updates are delivered through your system package manager.</p>
+<details id="manual"><summary data-ru="Ручная установка">Manual installation</summary>
+<p data-ru="Скачайте ключ и проверьте его отпечаток. При несовпадении остановите установку.">Download the signing key and verify its fingerprint. Stop if it differs.</p>
+<p><code>259E 62A3 4005 ACBE A792 FF6C E8BA C9C6 F63E 8BBC</code></p>
+<h3>Signing key</h3><pre>curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
+gpg --show-keys --with-fingerprint wave-mixer.asc</pre>
+<h3>Arch / CachyOS / EndeavourOS / Garuda</h3><pre>sudo pacman-key --add wave-mixer.asc
+sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC
+printf &#x27;\n[wave-mixer]\nSigLevel = Required DatabaseRequired\nServer = https://wavemixer.toshta.su/arch/$arch\n&#x27; | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu wave-mixer</pre>
+<p data-ru="Добавляйте секцию репозитория только один раз. Команды рассчитаны на Bash.">Add the repository stanza only once. These commands use Bash syntax.</p>
+<h3>Ubuntu 24.04+ / Debian 13+</h3><pre>sudo install -d -m 755 /etc/apt/keyrings
+sudo install -m 644 wave-mixer.asc /etc/apt/keyrings/wave-mixer.asc
+echo &#x27;deb [signed-by=/etc/apt/keyrings/wave-mixer.asc] https://wavemixer.toshta.su/apt/ ./&#x27; | sudo tee /etc/apt/sources.list.d/wave-mixer.list
+sudo apt-get update
+sudo apt-get install wave-mixer</pre>
+<h3>Fedora</h3><pre>sudo install -d -m 755 /etc/pki/rpm-gpg /etc/yum.repos.d
+sudo install -m 644 wave-mixer.asc /etc/pki/rpm-gpg/wave-mixer.asc
+sudo rpm --import /etc/pki/rpm-gpg/wave-mixer.asc
+printf &#x27;[wave-mixer]\nname=Wave Mixer\nbaseurl=https://wavemixer.toshta.su/rpm/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc\n&#x27; | sudo tee /etc/yum.repos.d/wave-mixer.repo
+sudo dnf install wave-mixer</pre>
+<p data-ru="Для отдельной установки скачайте пакет нужной архитектуры из релиза. Flatpak устанавливается командой flatpak install --user FILE.flatpak, DEB — sudo apt install ./FILE.deb, RPM — sudo dnf install ./FILE.rpm. Для AppImage выполните chmod +x FILE.AppImage и запустите файл.">For a standalone installation, download the matching architecture from the release. Use <code>flatpak install --user FILE.flatpak</code>, <code>sudo apt install ./FILE.deb</code> or <code>sudo dnf install ./FILE.rpm</code>. For AppImage, run <code>chmod +x FILE.AppImage</code> and launch it.</p>
+<p><a href="https://github.com/EvilToasterDBU/wave-mixer/releases/latest" data-ru="Скачать релиз">Download release</a></p></details>
 </section>
 <h2 data-ru="Первый микс">Your first mix</h2>
 <p data-ru="Запустите воспроизведение в приложении. В его строке нажмите + Add под нужным выходом. Зелёный ползунок меняет громкость только для этого выхода. Ctrl+Shift+M открывает граф PipeWire.">Play audio in an app. In its row, click + Add under an output. The green slider adjusts just that route. Ctrl+Shift+M opens the PipeWire graph.</p>
