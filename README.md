@@ -55,16 +55,18 @@ gpg --show-keys --fingerprint wave-mixer.asc
 ### Arch Linux · CachyOS · EndeavourOS
 
 ```sh
-sudo pacman-key --add wave-mixer.asc
-sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC
-if ! grep -Fxq '[wave-mixer]' /etc/pacman.conf; then
-  sudo tee -a /etc/pacman.conf <<'REPO'
-
+curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc &&
+gpg --show-keys --with-colons wave-mixer.asc | grep -q '^fpr:::::::::259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC:' &&
+sudo pacman-key --add wave-mixer.asc &&
+sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC &&
+sudo sh -ec '
+  if ! grep -Fxq "[wave-mixer]" /etc/pacman.conf; then
+    echo "
 [wave-mixer]
 SigLevel = Required DatabaseRequired
-Server = https://wavemixer.toshta.su/arch/$arch
-REPO
-fi
+Server = https://wavemixer.toshta.su/arch/\$arch" >> /etc/pacman.conf
+  fi
+' &&
 sudo pacman -Syu wave-mixer
 ```
 
@@ -82,15 +84,7 @@ sudo apt install wave-mixer
 
 ```sh
 sudo install -m 644 wave-mixer.asc /etc/pki/rpm-gpg/wave-mixer.asc
-sudo tee /etc/yum.repos.d/wave-mixer.repo <<'REPO'
-[wave-mixer]
-name=Wave Mixer
-baseurl=https://wavemixer.toshta.su/rpm/
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc
-REPO
+printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=file:///etc/pki/rpm-gpg/wave-mixer.asc' | printf '%s\n'  | sudo tee /etc/yum.repos.d/wave-mixer.repo
 sudo dnf install wave-mixer
 ```
 

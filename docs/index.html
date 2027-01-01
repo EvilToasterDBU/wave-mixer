@@ -38,17 +38,18 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 <p data-ru="Подключите репозиторий один раз. Новые версии Wave Mixer будут приходить при обновлении системы. Для x86_64 и ARM64 команды одинаковые.">Add the repository once to receive Wave Mixer updates with system upgrades. Use the same commands for x86_64 and ARM64.</p>
 <p><a href="packages.asc" data-ru="Ключ подписи">Signing key</a> · <code style="overflow-wrap:anywhere">259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC</code></p>
 <details open><summary>Arch Linux · CachyOS · EndeavourOS</summary>
-<pre>curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc
-sudo pacman-key --add wave-mixer.asc
-sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC
-if ! grep -Fxq '[wave-mixer]' /etc/pacman.conf; then
-  sudo tee -a /etc/pacman.conf &lt;&lt;'REPO'
-
+<pre>curl -fsSLo wave-mixer.asc https://wavemixer.toshta.su/packages.asc &amp;&amp;
+gpg --show-keys --with-colons wave-mixer.asc | grep -q '^fpr:::::::::259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC:' &amp;&amp;
+sudo pacman-key --add wave-mixer.asc &amp;&amp;
+sudo pacman-key --lsign-key 259E62A34005ACBEA792FF6CE8BAC9C6F63E8BBC &amp;&amp;
+sudo sh -ec '
+  if ! grep -Fxq "[wave-mixer]" /etc/pacman.conf; then
+    echo "
 [wave-mixer]
 SigLevel = Required DatabaseRequired
-Server = https://wavemixer.toshta.su/arch/$arch
-REPO
-fi
+Server = https://wavemixer.toshta.su/arch/\$arch" &gt;&gt; /etc/pacman.conf
+  fi
+' &amp;&amp;
 sudo pacman -Syu wave-mixer</pre>
 </details>
 <details><summary>Ubuntu · Debian</summary>
@@ -60,15 +61,7 @@ sudo apt update
 sudo apt install wave-mixer</pre>
 </details>
 <details><summary>Fedora · DNF</summary>
-<pre>sudo tee /etc/yum.repos.d/wave-mixer.repo &lt;&lt;'REPO'
-[wave-mixer]
-name=Wave Mixer
-baseurl=https://wavemixer.toshta.su/rpm/
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=https://wavemixer.toshta.su/packages.asc
-REPO
+<pre>printf '%s\n' '[wave-mixer]' 'name=Wave Mixer' 'baseurl=https://wavemixer.toshta.su/rpm/' 'enabled=1' 'gpgcheck=1' 'repo_gpgcheck=1' 'gpgkey=https://wavemixer.toshta.su/packages.asc' | printf '%s\n'  | sudo tee /etc/yum.repos.d/wave-mixer.repo
 sudo dnf install wave-mixer</pre>
 </details>
 <p data-ru="Для последующих обновлений используйте обычную команду вашей системы.">For future updates, run your usual system upgrade.</p>
@@ -103,4 +96,23 @@ let ru=navigator.language.startsWith('ru');
 function translate(){document.documentElement.lang=ru?'ru':'en';$('lang').textContent=ru?'EN':'RU';document.querySelectorAll('[data-ru]').forEach(e=>{e.dataset.en??=e.textContent;e.textContent=ru?e.dataset.ru:e.dataset.en})}
 $('lang').onclick=()=>{ru=!ru;translate()};translate();
 $('theme').value=initial;$('theme').onchange=e=>{const t=e.target.value;document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;try{localStorage.theme=t}catch{}};
+document.querySelectorAll('#repositories details pre').forEach(block => {
+ const button = document.createElement('button');
+ button.type = 'button';
+ const label = () => document.documentElement.lang === 'ru' ? 'Копировать' : 'Copy';
+ button.dataset.ru = 'Копировать';
+ button.dataset.en = 'Copy';
+ button.textContent = label();
+ button.onclick = async () => {
+   try {
+     await navigator.clipboard.writeText(block.textContent);
+     button.textContent = document.documentElement.lang === 'ru' ? 'Скопировано' : 'Copied';
+   } catch {
+     getSelection().selectAllChildren(block);
+     button.textContent = 'Ctrl+C';
+   }
+   setTimeout(() => { button.textContent = label(); }, 1800);
+ };
+ block.before(button);
+});
 </script></html>
