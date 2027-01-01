@@ -66,7 +66,7 @@ cp -r "$root/usr/." build/sandbox/files/
 cp "$root/AppRun" build/sandbox/files/bin/start-wave
 sed -i 's|)/usr|)/..|' build/sandbox/files/bin/start-wave
 sed -i 's/^Exec=.*/Exec=start-wave/' "build/sandbox/files/share/applications/$id.desktop"
-flatpak build-finish build/sandbox --command=start-wave --share=ipc --socket=wayland --socket=fallback-x11 --socket=pulseaudio --filesystem=xdg-run/pipewire-0 --device=dri --talk-name=org.kde.StatusNotifierWatcher --own-name=org.kde.StatusNotifierItem-*
+flatpak build-finish build/sandbox --command=start-wave --share=ipc --socket=wayland --socket=fallback-x11 --socket=pulseaudio --filesystem=xdg-run/pipewire-0 --device=dri --talk-name=org.kde.StatusNotifierWatcher
 flatpak build-export build/flatpak-repo build/sandbox
 flatpak build-bundle build/flatpak-repo "out/$name.flatpak" "$id" --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user --noninteractive --bundle "out/$name.flatpak"
