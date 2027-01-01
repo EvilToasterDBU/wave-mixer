@@ -19,7 +19,7 @@ nav strong{white-space:nowrap}nav{gap:14px}nav img{margin-right:-5px}.grid a{min
 @media(max-width:600px){nav{height:auto;padding-block:14px;gap:8px}nav a{display:none}nav img{width:28px}#theme{max-width:105px}#lang,select{padding:7px}footer{flex-wrap:wrap}.row{gap:12px}.grid{grid-template-columns:1fr 1fr}.grid a{padding:14px}.grid a:last-child{grid-column:span 2}.hero h1{font-size:clamp(35px,10.8vw,48px)}}
 .cta{background:#5ce2bc}.grid b{color:#159a7b}.hero img{background:#12141b}h1{font-size:clamp(48px,6vw,82px)} </style>
 <nav><img src="icon.svg" alt=""><strong>Wave Mixer</strong><a href="https://github.com/EvilToasterDBU/wave-mixer">GitHub ↗</a><select id="theme" aria-label="Theme / Тема"><option value="auto" data-ru="◐ Авто">◐ System</option><option value="light" data-ru="☀ Светлая">☀ Light</option><option value="dark" data-ru="☾ Тёмная">☾ Dark</option></select><button id="lang">RU</button></nav>
-<header><div class="hero"><div><div class="tag">Linux · x86_64 / ARM64 · v1.2.1</div><h1>Wave Mixer</h1>
+<header><div class="hero"><div><div class="tag">Linux · x86_64 / ARM64 · v1.2.2</div><h1>Wave Mixer</h1>
 <p data-ru="Настройте звук для наушников, стрима и записи в одном окне. Отправьте игру на все три выхода, а музыку оставьте только в наушниках.">Mix headphones, streaming and recording in one window. Send your game to all three outputs and keep music in your headphones.</p>
 <a class="cta" href="#downloads" data-ru="Скачать для Linux ↓">Download for Linux ↓</a></div>
 <a href="window.png"><img src="window.png" width="960" height="605" style="height:auto" alt="Wave Mixer · PipeWire"></a></div></header>
@@ -84,13 +84,13 @@ sudo dnf upgrade      # Fedora</pre>
 <p data-ru="Оставьте Wave Mixer в трее, чтобы сохранить уровни. При выходе ненулевые маршруты вернутся к 100%, а маршруты с уровнем 0% отключатся.">Keep Wave Mixer running in the tray to retain levels. Quitting restores nonzero routes to 100% and removes routes set to 0%.</p></main>
 <footer>Wave Mixer · EvilToasterDBU aka toshtaru · GPL-2.0-or-later <a href="https://gitlab.freedesktop.org/rncbc/qpwgraph">qpwgraph · rncbc aka Rui Nuno Capela</a></footer>
 <script>
-const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.2.1/';
+const $=id=>document.getElementById(id), base='https://github.com/EvilToasterDBU/wave-mixer/releases/download/v1.2.2/';
 $('sums').href=base+'SHA256SUMS';
 function refresh(){
  const arch=$('arch-choice').value;
  $('commands').replaceChildren();
  document.querySelectorAll('[data-ext]').forEach((a,i)=>{
- const file='wave-mixer-1.2.1-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
+ const file='wave-mixer-1.2.2-'+(i===0?'1-':'')+arch+'.'+a.dataset.ext;
  a.href=base+file;
  const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');
  s.textContent=['Arch Linux','Ubuntu / Debian','Fedora','tar.gz'][i];

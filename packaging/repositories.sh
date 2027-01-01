@@ -44,4 +44,4 @@ done
   gpg --batch -u "$key" -ba -o repodata/repomd.xml.asc repodata/repomd.xml
   gpg --verify repodata/repomd.xml.asc repodata/repomd.xml
 )
-sed -i "s/1\.2\.1/$version/g" docs/index.html
+sed -Ei "s/[0-9]+[.][0-9]+[.][0-9]+/$version/g" docs/index.html
