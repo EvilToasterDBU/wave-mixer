@@ -67,6 +67,10 @@ four distinct applications automatically. Right-click a group and choose
 **Group icon** to select an application icon, browse for an image, or return
 to automatic icons. The selected image is saved locally.
 
+The group volume slider scales all member source volumes proportionally.
+Individual source sliders retain their relative levels. The group level meter
+shows combined activity estimated from the member peak meters.
+
 Group controls apply to all currently available members, including their
 routes to each output.
 

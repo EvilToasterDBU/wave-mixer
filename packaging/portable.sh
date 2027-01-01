@@ -47,7 +47,9 @@ case $arch in
   x86_64) asset=657374641; hash=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46 ;;
   aarch64) asset=657373827; hash=9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900 ;;
 esac
-curl -fsSL --retry 3 -H 'Accept: application/octet-stream' "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o build/runtime
+auth=()
+if [[ -n ${GH_TOKEN:-} ]]; then auth=(-H "Authorization: Bearer $GH_TOKEN"); fi
+curl -fsSL --retry 3 "${auth[@]}" -H 'Accept: application/octet-stream' "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/$asset" -o build/runtime
 echo "$hash  build/runtime" | sha256sum -c -
 image=out/$name.AppImage
 mksquashfs "$root" build/appimage.squashfs -noappend -comp zstd -processors 2 -no-progress

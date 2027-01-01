@@ -127,6 +127,7 @@ struct Channel : QFrame {
   QElapsedTimer meterRetry;
   QElapsedTimer discovered;
   float level = 0;
+  int groupGain = 100;
 
   Channel(pa_context *c, uint32_t index, bool sink, QString color)
       : context(c), id(index), output(sink) {
@@ -169,17 +170,28 @@ struct Channel : QFrame {
     peak->setRange(0, 100);
     peak->setValue(0);
     box->addWidget(peak);
-    connect(gain, &QSlider::valueChanged, this, [this](int v) {
-      pending.restart();
-      value->setText(QString::number(v) + "%");
-      pa_cvolume_scale(&volume, v * PA_VOLUME_NORM / 100);
-      submit(output ? pa_context_set_sink_volume_by_index(context, id, &volume,
-                                                          nullptr, nullptr)
-                    : pa_context_set_sink_input_volume(context, id, &volume,
-                                                       nullptr, nullptr));
-    });
+    connect(gain, &QSlider::valueChanged, this, [this](int v) { applyGain(v); });
     connect(mute, &QPushButton::clicked, this, [this](bool on) { setMuted(on); });
     for (auto child : findChildren<QWidget *>()) child->installEventFilter(this);
+  }
+  void applyGain(int v) {
+    pending.start();
+    value->setText(QString::number(v) + "%");
+    const auto effective = pa_volume_t(qint64(v) * groupGain * PA_VOLUME_NORM / 10000);
+    pa_cvolume_scale(&volume, effective);
+    submit(output ? pa_context_set_sink_volume_by_index(context, id, &volume, nullptr, nullptr)
+                  : pa_context_set_sink_input_volume(context, id, &volume, nullptr, nullptr));
+  }
+  void setGroupGain(int factor, int base) {
+    factor = qBound(0, factor, 100);
+    base = qBound(0, base, 100);
+    if (groupGain == factor && gain->value() == base) return;
+    groupGain = factor;
+    {
+      QSignalBlocker block(gain);
+      gain->setValue(base);
+    }
+    applyGain(base);
   }
   void setAppIcon(const QIcon &icon) {
     if (!appBadge || appIcon.cacheKey() == icon.cacheKey()) return;
@@ -272,7 +284,8 @@ struct Channel : QFrame {
     if (gain->isSliderDown() || (pending.isValid() && pending.elapsed() < 350))
       return;
     volume = vol;
-    int v = qRound(pa_cvolume_max(&vol) * 100.0 / PA_VOLUME_NORM);
+    int v = groupGain == 100 ? qRound(pa_cvolume_max(&vol) * 100.0 / PA_VOLUME_NORM)
+                             : gain->value();
     QSignalBlocker block(gain);
     gain->setValue(v);
     value->setText(QString::number(v) + "%");
@@ -364,6 +377,7 @@ class Mixer : public QWidget {
   QMap<Pair, Send *> routes;
   using GroupPair = QPair<QString, uint>;
   QMap<QString, QFrame *> groupStrips;
+  QMap<QString, QProgressBar *> groupMeters;
   QMap<GroupPair, Send *> groupRoutes;
   QPushButton *masterMute = new QPushButton(this);
   // The graph uses transient serials. Only persistent device and application
@@ -592,6 +606,10 @@ class Mixer : public QWidget {
         mix.setValue(volumeKey, ch->gain->value());
       }
     }
+    if (!ch->output) {
+      const QString group = groupOf(profile);
+      ch->setGroupGain(groupVolume(group), mix.value(volumeKey, ch->gain->value()).toInt());
+    }
     connect(ch->gain, &QSlider::valueChanged, ch,
             [this, volumeKey](int v) { mix.setValue(volumeKey, v); });
     connect(ch->mute, &QPushButton::clicked, ch,
@@ -622,6 +640,14 @@ class Mixer : public QWidget {
   }
   QString groupName(const QString &id) const {
     return mix.value("groups/" + id).toString();
+  }
+  int groupVolume(const QString &id) const {
+    return id.isEmpty() ? 100 : qBound(0, mix.value("groupVolume/" + id, 100).toInt(), 100);
+  }
+  void setGroupVolume(const QString &id, int volume) {
+    mix.setValue("groupVolume/" + id, qBound(0, volume, 100));
+    for (auto ch : inputs) if (groupOf(ch->profile) == id)
+      ch->setGroupGain(volume, mix.value(ch->profile + "/volume", ch->gain->value()).toInt());
   }
   bool groupMuted(const QString &id) const {
     return mix.value("groupMuted/" + id, false).toBool();
@@ -662,6 +688,8 @@ class Mixer : public QWidget {
       for (auto ch : inputs)
         if (ch->profile == profile && !ch->mute->isChecked()) ch->setMuted(true);
     }
+    for (auto ch : inputs) if (ch->profile == profile)
+      ch->setGroupGain(groupVolume(id), mix.value(profile + "/volume", ch->gain->value()).toInt());
     scheduleLayout();
   }
   void createGroup(QString profile = {}) {
@@ -788,7 +816,7 @@ class Mixer : public QWidget {
       const auto profiles = mix.childKeys();
       mix.endGroup();
       for (const auto &profile : profiles)
-        if (groupOf(profile) == id) mix.remove("membership/" + profile);
+        if (groupOf(profile) == id) assignProfile(profile, {});
       mix.beginGroup("appGroups");
       const auto apps = mix.childKeys();
       mix.endGroup();
@@ -799,6 +827,7 @@ class Mixer : public QWidget {
       mix.remove("groupIcons/" + id);
       mix.remove("groups/" + id);
       mix.remove("groupMuted/" + id);
+      mix.remove("groupVolume/" + id);
     }
     scheduleLayout();
   }
@@ -940,6 +969,30 @@ class Mixer : public QWidget {
     for (auto in : inputs) if (groupOf(in->profile) == id) ++count;
     auto caption = new QLabel(QCoreApplication::translate("WaveMixer", "Group · %1 sources").arg(count));
     layout->addWidget(caption);
+    auto volumeRow = new QHBoxLayout;
+    auto volume = new QSlider(Qt::Horizontal);
+    volume->setRange(0, 100);
+    volume->setValue(groupVolume(id));
+    volume->setAccessibleName(QCoreApplication::translate("WaveMixer", "Group volume"));
+    volume->setToolTip(QCoreApplication::translate("WaveMixer", "Group volume"));
+    auto percent = new QLabel(QString::number(groupVolume(id)) + "%");
+    percent->setFixedWidth(40);
+    percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    volumeRow->addWidget(volume, 1);
+    volumeRow->addWidget(percent);
+    layout->addLayout(volumeRow);
+    auto meter = new QProgressBar;
+    meter->setTextVisible(false);
+    meter->setRange(0, 100);
+    meter->setFixedHeight(3);
+    meter->setValue(0);
+    meter->setAccessibleName(QCoreApplication::translate("WaveMixer", "Group audio level"));
+    layout->addWidget(meter);
+    groupMeters.insert(id, meter);
+    connect(volume, &QSlider::valueChanged, this, [this, id, percent](int v) {
+      percent->setText(QString::number(v) + "%");
+      setGroupVolume(id, v);
+    });
     connect(expand, &QPushButton::clicked, this, [this, id, expanded] {
       mix.setValue("expanded/" + id, !expanded);
       scheduleLayout();
@@ -1001,6 +1054,7 @@ class Mixer : public QWidget {
     if (dirty) {
       qDeleteAll(routes); routes.clear();
       qDeleteAll(groupRoutes); groupRoutes.clear();
+      groupMeters.clear();
       qDeleteAll(groupStrips); groupStrips.clear();
       int col = 1;
       for (auto out : outputs) {
@@ -1162,6 +1216,7 @@ class Mixer : public QWidget {
     routes.clear();
     qDeleteAll(groupRoutes);
     groupRoutes.clear();
+    groupMeters.clear();
     qDeleteAll(groupStrips);
     groupStrips.clear();
     qDeleteAll(inputs);
@@ -1240,6 +1295,17 @@ class Mixer : public QWidget {
         ? qMin(1.0, meterClock.restart() / 1000.0) : 0.016;
     if (!meterClock.isValid()) meterClock.start();
     const float decay = float(std::exp(-seconds / 0.11));
+    // Estimate group activity from the member peaks without creating extra audio streams.
+    for (auto it = groupMeters.begin(); it != groupMeters.end(); ++it) {
+      double power = 0;
+      if (!groupMuted(it.key()) && groupVolume(it.key()) > 0) {
+        for (auto ch : inputs)
+          if (groupOf(ch->profile) == it.key() && !ch->mute->isChecked())
+            power += double(ch->level) * ch->level;
+      }
+      const float level = float(std::sqrt(power));
+      it.value()->setValue(qBound(0, int(100 + 40 * std::log10(qMax(.001f, level))), 100));
+    }
     auto draw = [decay](Channel *ch) {
       if (!ch->device.isEmpty()) ch->monitor(ch->device);
       ch->peak->setValue(

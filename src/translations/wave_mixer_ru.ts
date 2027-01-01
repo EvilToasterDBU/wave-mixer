@@ -73,318 +73,329 @@
     <name>WaveMixer</name>
     <message>
         <location filename="../wave_mixer.cpp" line="123"/>
-        <location filename="../wave_mixer.cpp" line="160"/>
-        <location filename="../wave_mixer.cpp" line="202"/>
-        <location filename="../wave_mixer.cpp" line="281"/>
+        <location filename="../wave_mixer.cpp" line="161"/>
+        <location filename="../wave_mixer.cpp" line="214"/>
+        <location filename="../wave_mixer.cpp" line="294"/>
         <source>Mute</source>
         <translation>Без звука</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="202"/>
-        <location filename="../wave_mixer.cpp" line="281"/>
+        <location filename="../wave_mixer.cpp" line="214"/>
+        <location filename="../wave_mixer.cpp" line="294"/>
         <source>Unmute</source>
         <translation>Включить звук</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="324"/>
+        <location filename="../wave_mixer.cpp" line="337"/>
         <source>✓  Linked</source>
         <translation>✓ Связано</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="325"/>
+        <location filename="../wave_mixer.cpp" line="338"/>
         <source>Complete</source>
         <translation>Завершить</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="326"/>
+        <location filename="../wave_mixer.cpp" line="339"/>
         <source>+  Add</source>
         <translation>+ Добавить</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="333"/>
+        <location filename="../wave_mixer.cpp" line="346"/>
         <source>Unmute this route</source>
         <translation>Включить звук этого маршрута</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="333"/>
+        <location filename="../wave_mixer.cpp" line="346"/>
         <source>Mute this route</source>
         <translation>Отключить звук этого маршрута</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="397"/>
-        <location filename="../wave_mixer.cpp" line="437"/>
+        <location filename="../wave_mixer.cpp" line="411"/>
+        <location filename="../wave_mixer.cpp" line="451"/>
         <source>Could not create virtual output</source>
         <translation>Не удалось создать виртуальный выход</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="411"/>
-        <location filename="../wave_mixer.cpp" line="457"/>
+        <location filename="../wave_mixer.cpp" line="425"/>
+        <location filename="../wave_mixer.cpp" line="471"/>
         <source>Could not remove virtual output</source>
         <translation>Не удалось удалить виртуальный выход</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="419"/>
+        <location filename="../wave_mixer.cpp" line="433"/>
         <source>Create virtual output</source>
         <translation>Создать виртуальный выход</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="420"/>
+        <location filename="../wave_mixer.cpp" line="434"/>
         <source>Output name</source>
         <translation>Название выхода</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="424"/>
+        <location filename="../wave_mixer.cpp" line="438"/>
         <source>Invalid name</source>
         <translation>Недопустимое название</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="425"/>
+        <location filename="../wave_mixer.cpp" line="439"/>
         <source>Use 1–48 letters, numbers, spaces, dots, underscores or hyphens.</source>
         <translation>Используйте от 1 до 48 букв, цифр, пробелов, точек, подчёркиваний или дефисов.</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="446"/>
+        <location filename="../wave_mixer.cpp" line="460"/>
         <source>Remove virtual output</source>
         <translation>Удалить виртуальный выход</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="447"/>
+        <location filename="../wave_mixer.cpp" line="461"/>
         <source>Remove this virtual output and its active connections?</source>
         <translation>Удалить этот виртуальный выход и его активные соединения?</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="480"/>
+        <location filename="../wave_mixer.cpp" line="494"/>
         <source>Rename channel…</source>
         <translation>Переименовать канал…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="485"/>
+        <location filename="../wave_mixer.cpp" line="499"/>
         <source>Move to group</source>
         <translation>Переместить в группу</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="486"/>
-        <location filename="../wave_mixer.cpp" line="1330"/>
+        <location filename="../wave_mixer.cpp" line="500"/>
+        <location filename="../wave_mixer.cpp" line="1401"/>
         <source>Create group…</source>
         <translation>Создать группу…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="487"/>
+        <location filename="../wave_mixer.cpp" line="501"/>
         <source>No group</source>
         <translation>Без группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="497"/>
+        <location filename="../wave_mixer.cpp" line="511"/>
         <source>Remove virtual output…</source>
         <translation>Удалить виртуальный выход…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="499"/>
-        <location filename="../wave_mixer.cpp" line="519"/>
-        <location filename="../wave_mixer.cpp" line="1329"/>
+        <location filename="../wave_mixer.cpp" line="513"/>
+        <location filename="../wave_mixer.cpp" line="533"/>
+        <location filename="../wave_mixer.cpp" line="1400"/>
         <source>Create virtual output…</source>
         <translation>Создать виртуальный выход…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="504"/>
+        <location filename="../wave_mixer.cpp" line="518"/>
         <source>Rename channel</source>
         <translation>Переименовать канал</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="505"/>
+        <location filename="../wave_mixer.cpp" line="519"/>
         <source>Display name (empty restores the original)</source>
         <translation>Отображаемое имя (пустое поле вернёт исходное)</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="551"/>
+        <location filename="../wave_mixer.cpp" line="565"/>
         <source>Could not change login startup</source>
         <translation>Не удалось изменить автозапуск</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="669"/>
+        <location filename="../wave_mixer.cpp" line="697"/>
         <source>Create group</source>
         <translation>Создать группу</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="669"/>
-        <location filename="../wave_mixer.cpp" line="762"/>
+        <location filename="../wave_mixer.cpp" line="697"/>
+        <location filename="../wave_mixer.cpp" line="792"/>
         <source>Group name</source>
         <translation>Название группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="700"/>
+        <location filename="../wave_mixer.cpp" line="728"/>
         <source>Unmute all outputs</source>
         <translation>Включить все выходы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="700"/>
+        <location filename="../wave_mixer.cpp" line="728"/>
         <source>Mute all outputs</source>
         <translation>Отключить все выходы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="745"/>
+        <location filename="../wave_mixer.cpp" line="775"/>
         <source>Rename group…</source>
         <translation>Переименовать группу…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="746"/>
-        <location filename="../wave_mixer.cpp" line="778"/>
+        <location filename="../wave_mixer.cpp" line="776"/>
+        <location filename="../wave_mixer.cpp" line="810"/>
         <source>Group icon</source>
         <translation>Значок группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="747"/>
+        <location filename="../wave_mixer.cpp" line="777"/>
         <source>Automatic (source icons)</source>
         <translation>Автоматически (значки источников)</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="757"/>
+        <location filename="../wave_mixer.cpp" line="787"/>
         <source>Choose image…</source>
         <translation>Выбрать изображение…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="758"/>
+        <location filename="../wave_mixer.cpp" line="788"/>
         <source>Remove group…</source>
         <translation>Удалить группу…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="762"/>
+        <location filename="../wave_mixer.cpp" line="792"/>
         <source>Rename group</source>
         <translation>Переименовать группу</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="775"/>
+        <location filename="../wave_mixer.cpp" line="807"/>
         <source>Choose group icon</source>
         <translation>Выбрать значок группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="776"/>
+        <location filename="../wave_mixer.cpp" line="808"/>
         <source>Images (*.png *.svg *.jpg *.jpeg *.webp *.ico)</source>
         <translation>Изображения (*.png *.svg *.jpg *.jpeg *.webp *.ico)</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="779"/>
+        <location filename="../wave_mixer.cpp" line="811"/>
         <source>Could not load or save the icon.</source>
         <translation>Не удалось загрузить или сохранить значок.</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="780"/>
+        <location filename="../wave_mixer.cpp" line="812"/>
         <source>Remove group</source>
         <translation>Удалить группу</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="781"/>
+        <location filename="../wave_mixer.cpp" line="813"/>
         <source>Remove this group and keep its channels?</source>
         <translation>Удалить группу, сохранив её каналы?</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="877"/>
+        <location filename="../wave_mixer.cpp" line="910"/>
         <source>Could not adjust route · check PipeWire Graph</source>
         <translation>Не удалось изменить маршрут · проверьте граф PipeWire</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="894"/>
+        <location filename="../wave_mixer.cpp" line="927"/>
         <source>Route incomplete · check PipeWire Graph</source>
         <translation>Маршрут неполный · проверьте граф PipeWire</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="932"/>
+        <location filename="../wave_mixer.cpp" line="965"/>
         <source>Mute group</source>
         <translation>Отключить звук группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="932"/>
+        <location filename="../wave_mixer.cpp" line="965"/>
         <source>Unmute group</source>
         <translation>Включить звук группы</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="937"/>
+        <location filename="../wave_mixer.cpp" line="970"/>
         <source>Group · %1 sources</source>
         <translation>Группа · источников: %1</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1091"/>
+        <location filename="../wave_mixer.cpp" line="976"/>
+        <location filename="../wave_mixer.cpp" line="977"/>
+        <source>Group volume</source>
+        <translation>Громкость группы</translation>
+    </message>
+    <message>
+        <location filename="../wave_mixer.cpp" line="989"/>
+        <source>Group audio level</source>
+        <translation>Уровень звука группы</translation>
+    </message>
+    <message>
+        <location filename="../wave_mixer.cpp" line="1149"/>
         <source>Channels: %1 / Outputs: %2</source>
         <translation>Каналы: %1 / Выходы: %2</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1195"/>
+        <location filename="../wave_mixer.cpp" line="1255"/>
         <source>Waiting for pipewire-pulse…</source>
         <translation>Ожидание pipewire-pulse…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1210"/>
+        <location filename="../wave_mixer.cpp" line="1270"/>
         <source>Reconnecting to pipewire-pulse…</source>
         <translation>Повторное подключение к pipewire-pulse…</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1328"/>
+        <location filename="../wave_mixer.cpp" line="1399"/>
         <source>&amp;Mixer</source>
         <translation>&amp;Микшер</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1332"/>
+        <location filename="../wave_mixer.cpp" line="1403"/>
         <source>Start at login</source>
         <translation>Запускать при входе</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1337"/>
+        <location filename="../wave_mixer.cpp" line="1408"/>
         <source>Configure startup in your desktop settings for Flatpak</source>
         <translation>Для Flatpak настройте автозапуск в параметрах рабочего стола</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1342"/>
-        <location filename="../wave_mixer.cpp" line="1359"/>
+        <location filename="../wave_mixer.cpp" line="1413"/>
+        <location filename="../wave_mixer.cpp" line="1430"/>
         <source>Language</source>
         <translation>Язык</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1347"/>
+        <location filename="../wave_mixer.cpp" line="1418"/>
         <source>System default</source>
         <translation>Системный</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1360"/>
+        <location filename="../wave_mixer.cpp" line="1431"/>
         <source>Restart Wave Mixer to apply the language change.</source>
         <translation>Перезапустите Wave Mixer для применения языка.</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1363"/>
+        <location filename="../wave_mixer.cpp" line="1434"/>
         <source>Minimize</source>
         <translation>Свернуть</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1366"/>
+        <location filename="../wave_mixer.cpp" line="1437"/>
         <source>&amp;View</source>
         <translation>&amp;Вид</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1367"/>
+        <location filename="../wave_mixer.cpp" line="1438"/>
         <source>PipeWire Graph</source>
         <translation>Граф PipeWire</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1369"/>
+        <location filename="../wave_mixer.cpp" line="1440"/>
         <source>&amp;Help</source>
         <translation>&amp;Справка</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1370"/>
+        <location filename="../wave_mixer.cpp" line="1441"/>
         <source>Project and releases</source>
         <translation>Проект и выпуски</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1406"/>
+        <location filename="../wave_mixer.cpp" line="1477"/>
         <source>  PipeWire Graph  →  </source>
         <translation>  Граф PipeWire →  </translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1418"/>
+        <location filename="../wave_mixer.cpp" line="1489"/>
         <source>INPUTS  →  OUTPUTS</source>
         <translation>ВХОДЫ → ВЫХОДЫ</translation>
     </message>
     <message>
-        <location filename="../wave_mixer.cpp" line="1428"/>
+        <location filename="../wave_mixer.cpp" line="1499"/>
         <source>＋  Add output      ✓  Disconnect this output      ·      Routes and levels are saved automatically</source>
         <translation>＋ Добавить выход ✓ Отключить выход · Маршруты и уровни сохраняются автоматически</translation>
     </message>

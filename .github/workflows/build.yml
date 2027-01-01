@@ -14,7 +14,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -y qt6-base-dev qt6-svg-dev libpipewire-0.3-dev libpulse-dev libasound2-dev ninja-build rpm zstd flatpak squashfs-tools qt6-wayland librsvg2-bin libspa-0.2-modules libpipewire-0.3-modules pipewire-bin pipewire
           bash packaging/build.sh
