@@ -1,4 +1,8 @@
 <RCC version="1.0">
+	<qresource prefix="/translations">
+		<file alias="wave_mixer_ru.qm">translations/wave_mixer_ru.qm</file>
+		<file alias="widgets_ru.qm">translations/widgets_ru.qm</file>
+	</qresource>
 	<qresource>
 		<file>images/wave-mixer.svg</file>
 		<file>images/itemPipewire.png</file>

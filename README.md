@@ -39,6 +39,20 @@ identical streams may be matched in discovery order.
 Use Ctrl+Shift+M to switch between the matrix and the full graph for custom
 port mappings, capture and MIDI. Settings use a separate qpwgraph-wave name.
 
+## Language / Язык
+
+Wave Mixer uses the system language by default. Choose **Mixer → Language**
+or **Микшер → Язык** to select English, Russian or the system default.
+Restart the application to apply the choice.
+
+Translation sources are in `src/translations/`. After editing the TS files,
+regenerate the embedded QM files with Qt Linguist:
+
+```sh
+lrelease6 src/translations/wave_mixer_ru.ts -qm src/translations/wave_mixer_ru.qm
+lrelease6 src/translations/widgets_ru.ts -qm src/translations/widgets_ru.qm
+```
+
 ## Channel names and virtual outputs
 
 Right-click a channel and choose **Rename channel** to set a display name in

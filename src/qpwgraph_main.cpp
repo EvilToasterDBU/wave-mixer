@@ -1138,7 +1138,7 @@ void qpwgraph_main::helpAbout (void)
 {
 	static const QString title     = "Wave Mixer";
 	static const QString version   = PROJECT_VERSION;
-	static const QString subtitle  = PROJECT_DESCRIPTION;
+	const QString subtitle = tr("PipeWire audio mixer and routing matrix");
 	static const QString website   = PROJECT_HOMEPAGE_URL;
 	static const QString copyright = PROJECT_COPYRIGHT;
 
@@ -1182,7 +1182,8 @@ void qpwgraph_main::helpAbout (void)
 	text += tr("Website") + ": <a href=\"" + website + + "\">" + website + "</a><br />\n";
 	text += "<br />\n";
 	text += "<small>";
-	text += "Wave Mixer by EvilToasterDBU aka toshtaru<br />Based on <a href=\"https://gitlab.freedesktop.org/rncbc/qpwgraph\">qpwgraph</a><br />";
+	text += "Wave Mixer — EvilToasterDBU aka toshtaru<br />";
+	text += tr("Based on") + " <a href=\"https://gitlab.freedesktop.org/rncbc/qpwgraph\">qpwgraph</a><br />";
 	text += copyright + "<br />\n";
 	text += "<br />\n";
 	text += tr("This program is free software; you can redistribute it and/or modify it") + "<br />\n";

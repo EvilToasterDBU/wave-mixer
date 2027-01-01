@@ -38,6 +38,10 @@
 #include <QLocalSocket>
 #include <QHostInfo>
 #endif
+#include <QLibraryInfo>
+#include <QLocale>
+#include <QSettings>
+#include <QTranslator>
 
 
 //-------------------------------------------------------------------------
@@ -339,6 +343,21 @@ int main ( int argc, char *argv[] )
 	Q_INIT_RESOURCE(qpwgraph);
 
 	qpwgraph_application app(argc, argv);
+	QTranslator qtTranslator, widgetsTranslator, mixerTranslator;
+	const QString language = QSettings("wave-mixer", "language").value("ui", "system").toString();
+	if (language == "ru" || (language == "system" && QLocale::system().language() == QLocale::Russian)) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QString qtTranslations = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+#else
+		const QString qtTranslations = QLibraryInfo::location(QLibraryInfo::TranslationsPath);
+#endif
+		if (qtTranslator.load("qtbase_ru", qtTranslations))
+			app.installTranslator(&qtTranslator);
+		else if (widgetsTranslator.load(":/translations/widgets_ru.qm"))
+			app.installTranslator(&widgetsTranslator);
+		if (mixerTranslator.load(":/translations/wave_mixer_ru.qm"))
+			app.installTranslator(&mixerTranslator);
+	}
 
 	if (!app.parse_args(app.arguments())) {
 		app.quit();

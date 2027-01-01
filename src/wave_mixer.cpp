@@ -44,7 +44,7 @@ struct Channel : QFrame {
   QString originalName, virtualName;
   uint32_t ownerModule = PA_INVALID_INDEX;
   std::function<void(Channel *, QPoint)> menuRequested;
-  QPushButton *mute = new QPushButton("Mute");
+  QPushButton *mute = new QPushButton(QCoreApplication::translate("WaveMixer", "Mute"));
   QProgressBar *peak = new QProgressBar;
   QSlider *gain;
   QElapsedTimer pending;
@@ -70,7 +70,7 @@ struct Channel : QFrame {
     auto row = new QHBoxLayout;
     mute->setCheckable(true);
     mute->setFixedSize(26, 21);
-    mute->setToolTip("Mute");
+    mute->setToolTip(QCoreApplication::translate("WaveMixer", "Mute"));
     row->addWidget(mute);
     row->addWidget(gain, 1);
     value->setFixedWidth(40);
@@ -212,9 +212,9 @@ struct Send : QFrame {
     const bool active = state == qpwgraph_pipewire::On;
     toggle->setEnabled(state != qpwgraph_pipewire::Unavailable);
     toggle->setChecked(active);
-    toggle->setText(active                                ? "✓  Linked"
-                    : state == qpwgraph_pipewire::Partial ? "Complete"
-                    : toggle->isEnabled()                 ? "+  Add"
+    toggle->setText(active                                ? QCoreApplication::translate("WaveMixer", "✓  Linked")
+                    : state == qpwgraph_pipewire::Partial ? QCoreApplication::translate("WaveMixer", "Complete")
+                    : toggle->isEnabled()                 ? QCoreApplication::translate("WaveMixer", "+  Add")
                                                           : "—");
     gain->setEnabled(active);
     if (!gain->isSliderDown()) {
@@ -270,7 +270,7 @@ class Mixer : public QWidget {
       m->mix.sync();
       m->rescan = true;
     } else {
-      m->status->setText(tr("Could not create virtual output"));
+      m->status->setText(QCoreApplication::translate("WaveMixer", "Could not create virtual output"));
     }
     m->virtualRequests.remove(req);
     delete req;
@@ -284,7 +284,7 @@ class Mixer : public QWidget {
       m->mix.sync();
       m->rescan = true;
     } else {
-      m->status->setText(tr("Could not remove virtual output"));
+      m->status->setText(QCoreApplication::translate("WaveMixer", "Could not remove virtual output"));
     }
     m->virtualRequests.remove(req);
     delete req;
@@ -292,13 +292,13 @@ class Mixer : public QWidget {
   void createVirtual() {
     if (!ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, tr("Create virtual output"),
-        tr("Output name"), QLineEdit::Normal, "StreamMix", &ok).trimmed();
+    const QString name = QInputDialog::getText(this, QCoreApplication::translate("WaveMixer", "Create virtual output"),
+        QCoreApplication::translate("WaveMixer", "Output name"), QLineEdit::Normal, "StreamMix", &ok).trimmed();
     if (!ok) return;
     static const QRegularExpression valid("^[\\p{L}\\p{N} _.-]{1,48}$");
     if (!valid.match(name).hasMatch()) {
-      QMessageBox::warning(this, tr("Invalid name"),
-          tr("Use 1–48 letters, numbers, spaces, dots, underscores or hyphens."));
+      QMessageBox::warning(this, QCoreApplication::translate("WaveMixer", "Invalid name"),
+          QCoreApplication::translate("WaveMixer", "Use 1–48 letters, numbers, spaces, dots, underscores or hyphens."));
       return;
     }
     if (!ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
@@ -310,7 +310,7 @@ class Mixer : public QWidget {
     if (!op) {
       virtualRequests.remove(req);
       delete req;
-      status->setText(tr("Could not create virtual output"));
+      status->setText(QCoreApplication::translate("WaveMixer", "Could not create virtual output"));
     }
     submit(op);
   }
@@ -319,8 +319,8 @@ class Mixer : public QWidget {
     QPointer<Channel> guard(ch);
     const QString key = ch->virtualName;
     const uint32_t module = ch->ownerModule;
-    if (QMessageBox::question(this, tr("Remove virtual output"),
-          tr("Remove this virtual output and its active connections?")) != QMessageBox::Yes)
+    if (QMessageBox::question(this, QCoreApplication::translate("WaveMixer", "Remove virtual output"),
+          QCoreApplication::translate("WaveMixer", "Remove this virtual output and its active connections?")) != QMessageBox::Yes)
       return;
     if (!guard || guard->virtualName != key || guard->ownerModule != module ||
         !ctx || pa_context_get_state(ctx) != PA_CONTEXT_READY) return;
@@ -330,7 +330,7 @@ class Mixer : public QWidget {
     if (!op) {
       virtualRequests.remove(req);
       delete req;
-      status->setText(tr("Could not remove virtual output"));
+      status->setText(QCoreApplication::translate("WaveMixer", "Could not remove virtual output"));
     }
     submit(op);
   }
@@ -353,18 +353,18 @@ class Mixer : public QWidget {
   void channelMenu(Channel *ch, QPoint pos) {
     QPointer<Channel> guard(ch);
     QMenu menu(this);
-    auto rename = menu.addAction(tr("Rename channel…"));
+    auto rename = menu.addAction(QCoreApplication::translate("WaveMixer", "Rename channel…"));
     QAction *remove = nullptr;
     if (!ch->virtualName.isEmpty() && ch->ownerModule != PA_INVALID_INDEX)
-      remove = menu.addAction(tr("Remove virtual output…"));
+      remove = menu.addAction(QCoreApplication::translate("WaveMixer", "Remove virtual output…"));
     menu.addSeparator();
-    auto create = menu.addAction(tr("Create virtual output…"));
+    auto create = menu.addAction(QCoreApplication::translate("WaveMixer", "Create virtual output…"));
     auto selected = menu.exec(pos);
     if (!guard) return;
     if (selected == rename) {
       bool ok = false;
-      const QString name = QInputDialog::getText(this, tr("Rename channel"),
-          tr("Display name (empty restores the original)"), QLineEdit::Normal,
+      const QString name = QInputDialog::getText(this, QCoreApplication::translate("WaveMixer", "Rename channel"),
+          QCoreApplication::translate("WaveMixer", "Display name (empty restores the original)"), QLineEdit::Normal,
           ch->title->fullName, &ok).trimmed();
       if (ok && guard) {
         mix.setValue(guard->profile + "/alias", name);
@@ -375,7 +375,7 @@ class Mixer : public QWidget {
   }
   void backgroundMenu(QPoint pos) {
     QMenu menu(this);
-    auto create = menu.addAction(tr("Create virtual output…"));
+    auto create = menu.addAction(QCoreApplication::translate("WaveMixer", "Create virtual output…"));
     create->setEnabled(ctx && pa_context_get_state(ctx) == PA_CONTEXT_READY);
     if (menu.exec(pos) == create) createVirtual();
   }
@@ -407,7 +407,7 @@ class Mixer : public QWidget {
     if (!ok) {
       QSignalBlocker block(action);
       action->setChecked(!enabled);
-      status->setText(tr("Could not change login startup"));
+      status->setText(QCoreApplication::translate("WaveMixer", "Could not change login startup"));
     }
   }
 
@@ -518,7 +518,7 @@ class Mixer : public QWidget {
             if (pw->setRouteVolume(key.first, key.second, v)) {
               mix.setValue(routeKey(key), v);
             } else {
-              status->setText("Could not adjust route · check PipeWire Graph");
+              status->setText(QCoreApplication::translate("WaveMixer", "Could not adjust route · check PipeWire Graph"));
               QSignalBlocker block(b->gain);
               int actual = pw->routeVolume(key.first, key.second);
               b->gain->setValue(actual);
@@ -533,7 +533,7 @@ class Mixer : public QWidget {
               inputs[key.first]->restored.insert(key.second);
               mix.setValue(routeKey(key), on ? 100 : -1);
             } else
-              status->setText("Route incomplete · check PipeWire Graph");
+              status->setText(QCoreApplication::translate("WaveMixer", "Route incomplete · check PipeWire Graph"));
             refreshRoutes();
           });
         }
@@ -589,7 +589,7 @@ class Mixer : public QWidget {
       }
       m->busy = false;
       m->requestClock.invalidate();
-      m->status->setText(QString("%1 channels    /    %2 outputs")
+      m->status->setText(QCoreApplication::translate("WaveMixer", "Channels: %1 / Outputs: %2")
                              .arg(m->inputs.size())
                              .arg(m->outputs.size()));
       return;
@@ -682,7 +682,7 @@ class Mixer : public QWidget {
     auto state = pa_context_get_state(ctx);
     if (!PA_CONTEXT_IS_GOOD(state)) {
       resetAudio();
-      status->setText("Waiting for pipewire-pulse…");
+      status->setText(QCoreApplication::translate("WaveMixer", "Waiting for pipewire-pulse…"));
       return;
     }
     if (state != PA_CONTEXT_READY)
@@ -697,7 +697,7 @@ class Mixer : public QWidget {
     // Recover if a list request never completes.
     if (busy && requestClock.isValid() && requestClock.elapsed() > 5000) {
       resetAudio();
-      status->setText("Reconnecting to pipewire-pulse…");
+      status->setText(QCoreApplication::translate("WaveMixer", "Reconnecting to pipewire-pulse…"));
       return;
     }
     // Coalesce bursts without postponing the first update indefinitely.
@@ -810,26 +810,47 @@ public:
     layout->setSpacing(12);
     auto menus = new QMenuBar(this);
     menus->setNativeMenuBar(false);
-    auto mixer = menus->addMenu(tr("&Mixer"));
-    mixer->addAction(tr("Create virtual output…"), this, &Mixer::createVirtual);
-    auto startup = mixer->addAction(tr("Start at login"));
+    auto mixer = menus->addMenu(QCoreApplication::translate("WaveMixer", "&Mixer"));
+    mixer->addAction(QCoreApplication::translate("WaveMixer", "Create virtual output…"), this, &Mixer::createVirtual);
+    auto startup = mixer->addAction(QCoreApplication::translate("WaveMixer", "Start at login"));
     startup->setCheckable(true);
     startup->setChecked(QFile::exists(startupFile()));
     if (QFile::exists("/.flatpak-info")) {
       startup->setEnabled(false);
-      startup->setToolTip(tr("Configure startup in your desktop settings for Flatpak"));
+      startup->setToolTip(QCoreApplication::translate("WaveMixer", "Configure startup in your desktop settings for Flatpak"));
     }
     connect(startup, &QAction::toggled, this, [this, startup](bool on) {
       setStartup(on, startup);
     });
-    mixer->addAction(tr("Minimize"), win, &QWidget::showMinimized);
+    auto language = mixer->addMenu(QCoreApplication::translate("WaveMixer", "Language"));
+    auto languages = new QActionGroup(language);
+    languages->setExclusive(true);
+    const QString currentLanguage = QSettings("wave-mixer", "language").value("ui", "system").toString();
+    const QList<QPair<QString, QString>> choices = {
+        {"system", QCoreApplication::translate("WaveMixer", "System default")},
+        {"en", "English"}, {"ru", QStringLiteral("Русский")}};
+    for (const auto &choice : choices) {
+      auto item = language->addAction(choice.second);
+      languages->addAction(item);
+      item->setCheckable(true);
+      item->setChecked(currentLanguage == choice.first);
+      connect(item, &QAction::triggered, this, [this, choice] {
+        QSettings settings("wave-mixer", "language");
+        settings.setValue("ui", choice.first);
+        settings.sync();
+        QMessageBox::information(this,
+            QCoreApplication::translate("WaveMixer", "Language"),
+            QCoreApplication::translate("WaveMixer", "Restart Wave Mixer to apply the language change."));
+      });
+    }
+    mixer->addAction(QCoreApplication::translate("WaveMixer", "Minimize"), win, &QWidget::showMinimized);
     mixer->addSeparator();
     mixer->addAction(win->findChild<QAction *>("graphQuitAction"));
-    auto view = menus->addMenu(tr("&View"));
-    view->addAction(tr("PipeWire Graph"), this, &QWidget::hide);
+    auto view = menus->addMenu(QCoreApplication::translate("WaveMixer", "&View"));
+    view->addAction(QCoreApplication::translate("WaveMixer", "PipeWire Graph"), this, &QWidget::hide);
     view->addAction(win->findChild<QAction *>("viewFullscreenAction"));
-    auto help = menus->addMenu(tr("&Help"));
-    help->addAction(tr("Project and releases"), this, [] {
+    auto help = menus->addMenu(QCoreApplication::translate("WaveMixer", "&Help"));
+    help->addAction(QCoreApplication::translate("WaveMixer", "Project and releases"), this, [] {
       QDesktopServices::openUrl(QUrl("https://github.com/EvilToasterDBU/wave-mixer"));
     });
     help->addAction(win->findChild<QAction *>("helpAboutAction"));
@@ -860,7 +881,7 @@ public:
     header->addWidget(brand);
     header->addStretch();
     header->addWidget(status);
-    auto graph = new QPushButton("  PipeWire Graph  →  ");
+    auto graph = new QPushButton(QCoreApplication::translate("WaveMixer", "  PipeWire Graph  →  "));
     header->addSpacing(15);
     header->addWidget(graph);
     layout->addLayout(header);
@@ -872,7 +893,7 @@ public:
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setSpacing(7);
     grid->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    auto corner = new QLabel("INPUTS  →  OUTPUTS");
+    auto corner = new QLabel(QCoreApplication::translate("WaveMixer", "INPUTS  →  OUTPUTS"));
     corner->setFixedWidth(MixerColumnWidth);
     corner->setObjectName("caption");
     corner->setAlignment(Qt::AlignCenter);
@@ -882,9 +903,8 @@ public:
     scroll->setWidgetResizable(true);
     layout->addWidget(scroll, 1);
     auto hint =
-        new QLabel("＋  Add output      ✓  Disconnect this output      ·      "
-                   "Routes and levels are saved automatically"
-                   "");
+        new QLabel(QCoreApplication::translate("WaveMixer",
+            "＋  Add output      ✓  Disconnect this output      ·      Routes and levels are saved automatically"));
     hint->setStyleSheet("color:#a1abc1");
     layout->addWidget(hint);
     connect(graph, &QPushButton::clicked, this, &QWidget::hide);
