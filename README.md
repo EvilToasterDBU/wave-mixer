@@ -154,7 +154,16 @@ sudo dnf install wave-mixer
 
 Update using your system package manager. Alternatively, download the matching
 architecture from [GitHub Releases](https://github.com/EvilToasterDBU/wave-mixer/releases/latest).
-Install a Flatpak bundle with `flatpak install --user FILE.flatpak`, or mark
+For automatic Flatpak updates, add the signed remote
+
+```sh
+flatpak remote-add --user --if-not-exists wave-mixer https://wavemixer.toshta.su/wave-mixer.flatpakrepo
+flatpak install --user wave-mixer su.toshta.wave-mixer
+flatpak run su.toshta.wave-mixer
+flatpak update --user su.toshta.wave-mixer
+```
+
+Alternatively, install a Flatpak bundle with `flatpak install --user FILE.flatpak`, or mark
 an AppImage executable with `chmod +x FILE.AppImage` and run it. DEB and RPM
 packages can be installed with `sudo apt install ./FILE.deb` and
 `sudo dnf install ./FILE.rpm` respectively. AppImage and standalone bundles

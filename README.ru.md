@@ -67,7 +67,16 @@ sudo dnf install wave-mixer
 
 Обновляйте программу через менеджер пакетов системы. Можно скачать файл нужной
 архитектуры из [релизов](https://github.com/EvilToasterDBU/wave-mixer/releases/latest).
-Для Flatpak выполните `flatpak install --user FILE.flatpak`. Для AppImage
+Для установки Flatpak с обновлениями подключите подписанный репозиторий
+
+```sh
+flatpak remote-add --user --if-not-exists wave-mixer https://wavemixer.toshta.su/wave-mixer.flatpakrepo
+flatpak install --user wave-mixer su.toshta.wave-mixer
+flatpak run su.toshta.wave-mixer
+flatpak update --user su.toshta.wave-mixer
+```
+
+Отдельный Flatpak можно установить через `flatpak install --user FILE.flatpak`. Для AppImage
 выполните `chmod +x FILE.AppImage` и запустите файл. DEB и RPM устанавливаются
 через `sudo apt install ./FILE.deb` и `sudo dnf install ./FILE.rpm`.
 Отдельные сборки не обновляются через системный репозиторий.

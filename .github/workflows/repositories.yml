@@ -30,7 +30,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_ENV"
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y rpm apt-utils createrepo-c pacman-package-manager libarchive-tools zstd
+          sudo apt-get install -y rpm apt-utils createrepo-c pacman-package-manager libarchive-tools zstd flatpak ostree
       - name: Sign and validate packages and indexes
         env:
           KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}

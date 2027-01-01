@@ -44,4 +44,14 @@ done
   gpg --batch -u "$key" -ba -o repodata/repomd.xml.asc repodata/repomd.xml
   gpg --verify repodata/repomd.xml.asc repodata/repomd.xml
 )
+# Import both release bundles into a signed, updateable Flatpak remote.
+mkdir -p docs/flatpak
+ostree --repo=docs/flatpak init --mode=archive-z2
+for arch in x86_64 aarch64; do
+  flatpak build-import-bundle --no-update-summary --gpg-sign="$key" docs/flatpak "input/wave-mixer-$version-$arch.flatpak"
+done
+flatpak build-update-repo --gpg-sign="$key" --title="Wave Mixer" --default-branch=master docs/flatpak
+test -s docs/flatpak/summary.sig
+public_key=$(gpg --batch --yes --dearmor < docs/packages.asc | base64 -w0)
+printf '[Flatpak Repo]\nTitle=Wave Mixer\nUrl=https://wavemixer.toshta.su/flatpak/\nHomepage=https://wavemixer.toshta.su/\nGPGKey=%s\n' "$public_key" > docs/wave-mixer.flatpakrepo
 sed -Ei "s/[0-9]+[.][0-9]+[.][0-9]+/$version/g" docs/index.html
