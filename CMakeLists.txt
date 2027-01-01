@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.15)
 
 project(wave-mixer
-  VERSION 1.5.1
+  VERSION 1.6.0
   DESCRIPTION "PipeWire audio mixer and routing matrix"
   HOMEPAGE_URL "https://github.com/EvilToasterDBU/wave-mixer"
   LANGUAGES C CXX)

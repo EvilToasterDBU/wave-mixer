@@ -53,6 +53,18 @@ lrelease6 src/translations/wave_mixer_ru.ts -qm src/translations/wave_mixer_ru.q
 lrelease6 src/translations/widgets_ru.ts -qm src/translations/widgets_ru.qm
 ```
 
+## Source groups and mute
+
+Choose **Mixer → Create group**, then right-click a source and move it into
+the group. Groups can be expanded, renamed or removed from their context menu.
+Membership and expansion are saved across restarts. Group controls apply to
+all currently available members, including their routes to each output.
+
+Use the speaker button on a source to mute it on every output, or the speaker
+in a matrix cell to mute only that route. The speaker at the top mutes all
+outputs. Muting preserves the previous route level, and group and master mute
+restore the previous mute states when switched off.
+
 ## Channel names and virtual outputs
 
 Right-click a channel and choose **Rename channel** to set a display name in

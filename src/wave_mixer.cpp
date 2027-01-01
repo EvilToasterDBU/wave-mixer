@@ -7,6 +7,30 @@
 
 namespace {
 constexpr int MixerColumnWidth = 220;
+
+QIcon drawSpeakerIcon(bool muted) {
+  QPixmap pix(20, 20);
+  pix.fill(Qt::transparent);
+  QPainter p(&pix);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(QPen(QColor("#e5e8f4"), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  QPainterPath body;
+  body.moveTo(3, 8); body.lineTo(7, 8); body.lineTo(12, 4);
+  body.lineTo(12, 16); body.lineTo(7, 12); body.lineTo(3, 12); body.closeSubpath();
+  p.drawPath(body);
+  if (muted) {
+    p.drawLine(15, 8, 19, 12); p.drawLine(19, 8, 15, 12);
+  } else {
+    p.drawArc(QRectF(9, 6, 8, 8), -60 * 16, 120 * 16);
+    p.drawArc(QRectF(7, 3, 13, 14), -55 * 16, 110 * 16);
+  }
+  return QIcon(pix);
+}
+QIcon speakerIcon(bool muted) {
+  static const QIcon on = drawSpeakerIcon(false);
+  static const QIcon off = drawSpeakerIcon(true);
+  return muted ? off : on;
+}
 void submit(pa_operation *op) {
   if (op)
     pa_operation_unref(op);
@@ -69,6 +93,8 @@ struct Channel : QFrame {
     gain->setMinimumWidth(42);
     auto row = new QHBoxLayout;
     mute->setCheckable(true);
+    mute->setText({});
+    mute->setIcon(speakerIcon(false));
     mute->setFixedSize(26, 21);
     mute->setToolTip(QCoreApplication::translate("WaveMixer", "Mute"));
     row->addWidget(mute);
@@ -91,14 +117,16 @@ struct Channel : QFrame {
                     : pa_context_set_sink_input_volume(context, id, &volume,
                                                        nullptr, nullptr));
     });
-    connect(mute, &QPushButton::clicked, this, [this](bool on) {
-      pending.restart();
-      submit(output ? pa_context_set_sink_mute_by_index(context, id, on,
-                                                        nullptr, nullptr)
-                    : pa_context_set_sink_input_mute(context, id, on, nullptr,
-                                                     nullptr));
-    });
+    connect(mute, &QPushButton::clicked, this, [this](bool on) { setMuted(on); });
     for (auto child : findChildren<QWidget *>()) child->installEventFilter(this);
+  }
+  void setMuted(bool on) {
+    pending.start();
+    mute->setChecked(on);
+    mute->setIcon(speakerIcon(on));
+    mute->setToolTip(on ? QCoreApplication::translate("WaveMixer", "Unmute") : QCoreApplication::translate("WaveMixer", "Mute"));
+    submit(output ? pa_context_set_sink_mute_by_index(context, id, on, nullptr, nullptr)
+                  : pa_context_set_sink_input_mute(context, id, on, nullptr, nullptr));
   }
   bool eventFilter(QObject *obj, QEvent *event) override {
     if (event->type() == QEvent::ContextMenu && menuRequested) {
@@ -174,7 +202,8 @@ struct Channel : QFrame {
     gain->setValue(v);
     value->setText(QString::number(v) + "%");
     mute->setChecked(muted);
-    mute->setText(muted ? "×" : "♪");
+    mute->setIcon(speakerIcon(muted));
+    mute->setToolTip(muted ? QCoreApplication::translate("WaveMixer", "Unmute") : QCoreApplication::translate("WaveMixer", "Mute"));
   }
   void displayName(const QString &alias) {
     title->setProperty("alias", alias);
@@ -185,6 +214,7 @@ struct Channel : QFrame {
 
 struct Send : QFrame {
   QPushButton *toggle = new QPushButton;
+  QPushButton *mute = new QPushButton;
   QSlider *gain = new QSlider(Qt::Horizontal);
   QLabel *value = new QLabel;
   Send() {
@@ -199,6 +229,10 @@ struct Send : QFrame {
     toggle->setCursor(Qt::PointingHandCursor);
     toggle->setMinimumWidth(75);
     top->addWidget(toggle);
+    mute->setObjectName("routeMute");
+    mute->setCheckable(true);
+    mute->setFixedSize(26, 22);
+    top->addWidget(mute);
     top->addStretch();
     top->addWidget(value);
     layout->addLayout(top);
@@ -208,7 +242,7 @@ struct Send : QFrame {
     connect(gain, &QSlider::valueChanged, this,
             [this](int v) { value->setText(QString::number(v) + "%"); });
   }
-  void sync(qpwgraph_pipewire::Route state, int volume) {
+  void sync(qpwgraph_pipewire::Route state, int volume, bool muted = false) {
     const bool active = state == qpwgraph_pipewire::On;
     toggle->setEnabled(state != qpwgraph_pipewire::Unavailable);
     toggle->setChecked(active);
@@ -218,7 +252,16 @@ struct Send : QFrame {
                                                           : "—");
     toggle->ensurePolished();
     toggle->setMinimumWidth(qMax(75, toggle->sizeHint().width() + 4));
-    gain->setEnabled(active);
+    mute->setEnabled(active);
+    mute->setChecked(active && muted);
+    mute->setIcon(speakerIcon(active && muted));
+    mute->setToolTip(muted ? QCoreApplication::translate("WaveMixer", "Unmute this route") : QCoreApplication::translate("WaveMixer", "Mute this route"));
+    if (property("muted").toBool() != (active && muted)) {
+      setProperty("muted", active && muted);
+      style()->unpolish(this);
+      style()->polish(this);
+    }
+    gain->setEnabled(active && !muted);
     if (!gain->isSliderDown()) {
       QSignalBlocker block(gain);
       gain->setValue(active ? volume : 0);
@@ -244,6 +287,10 @@ class Mixer : public QWidget {
   }
   using Pair = QPair<uint, uint>;
   QMap<Pair, Send *> routes;
+  using GroupPair = QPair<QString, uint>;
+  QMap<QString, QFrame *> groupStrips;
+  QMap<GroupPair, Send *> groupRoutes;
+  QPushButton *masterMute = new QPushButton(this);
   // The graph uses transient serials. Only persistent device and application
   // identities belong on disk. Absence of a send differs from a silent send.
   QSettings mix{QSettings::IniFormat, QSettings::UserScope, "wave-mixer", "mix"};
@@ -356,6 +403,20 @@ class Mixer : public QWidget {
     QPointer<Channel> guard(ch);
     QMenu menu(this);
     auto rename = menu.addAction(QCoreApplication::translate("WaveMixer", "Rename channel…"));
+    QMenu *groups = nullptr;
+    QAction *newGroup = nullptr, *ungroup = nullptr;
+    QMap<QAction *, QString> assignments;
+    if (!ch->output) {
+      groups = menu.addMenu(QCoreApplication::translate("WaveMixer", "Move to group"));
+      newGroup = groups->addAction(QCoreApplication::translate("WaveMixer", "Create group…"));
+      ungroup = groups->addAction(QCoreApplication::translate("WaveMixer", "No group"));
+      for (const auto &id : groupIds()) {
+        auto action = groups->addAction(groupName(id));
+        action->setCheckable(true);
+        action->setChecked(groupOf(ch->profile) == id);
+        assignments.insert(action, id);
+      }
+    }
     QAction *remove = nullptr;
     if (!ch->virtualName.isEmpty() && ch->ownerModule != PA_INVALID_INDEX)
       remove = menu.addAction(QCoreApplication::translate("WaveMixer", "Remove virtual output…"));
@@ -372,7 +433,10 @@ class Mixer : public QWidget {
         mix.setValue(guard->profile + "/alias", name);
         guard->displayName(name);
       }
-    } else if (remove && selected == remove) removeVirtual(ch);
+    } else if (newGroup && selected == newGroup) createGroup(ch->profile);
+    else if (ungroup && selected == ungroup) assignGroup(ch->profile, {});
+    else if (assignments.contains(selected)) assignGroup(ch->profile, assignments.value(selected));
+    else if (remove && selected == remove) removeVirtual(ch);
     else if (selected == create) createVirtual();
   }
   void backgroundMenu(QPoint pos) {
@@ -432,7 +496,7 @@ class Mixer : public QWidget {
     const auto volumeKey = profile + "/volume";
     const auto muteKey = profile + "/mute";
     if (mix.contains(muteKey) && mix.value(muteKey).toBool() != muted)
-      ch->mute->click();
+      ch->setMuted(mix.value(muteKey).toBool());
     else
       mix.setValue(muteKey, muted);
     if (writable && pa_cvolume_valid(&volume)) {
@@ -447,10 +511,147 @@ class Mixer : public QWidget {
             [this, volumeKey](int v) { mix.setValue(volumeKey, v); });
     connect(ch->mute, &QPushButton::clicked, ch,
             [this, muteKey](bool on) { mix.setValue(muteKey, on); });
+    const QString group = groupOf(profile);
+    if (!ch->output && groupMuted(group)) {
+      const QString snapshot = "groupSnapshots/" + group + "/" + profile;
+      if (!mix.contains(snapshot)) mix.setValue(snapshot, muted);
+      if (!ch->mute->isChecked()) ch->setMuted(true);
+    } else if (ch->output && masterMuted()) {
+      const QString snapshot = "masterSnapshots/" + profile;
+      if (!mix.contains(snapshot)) mix.setValue(snapshot, muted);
+      if (!ch->mute->isChecked()) ch->setMuted(true);
+    }
   }
 
   QString routeKey(const Pair &key) const {
     return inputs[key.first]->profile + "/routes/" + outputs[key.second]->profile;
+  }
+  QStringList groupIds() {
+    mix.beginGroup("groups");
+    const auto ids = mix.childKeys();
+    mix.endGroup();
+    return ids;
+  }
+  QString groupOf(const QString &profile) const {
+    return mix.value("membership/" + profile).toString();
+  }
+  QString groupName(const QString &id) const {
+    return mix.value("groups/" + id).toString();
+  }
+  bool groupMuted(const QString &id) const {
+    return mix.value("groupMuted/" + id, false).toBool();
+  }
+  void scheduleLayout() {
+    dirty = true;
+    QTimer::singleShot(0, this, [this] { refreshRoutes(); });
+  }
+  void assignGroup(const QString &profile, const QString &id) {
+    const QString old = groupOf(profile);
+    if (old == id) return;
+    if (groupMuted(old)) {
+      const QString snapshot = "groupSnapshots/" + old + "/" + profile;
+      const bool previous = mix.value(snapshot, false).toBool();
+      mix.setValue(profile + "/mute", previous);
+      for (auto ch : inputs)
+        if (ch->profile == profile && ch->mute->isChecked() != previous) ch->setMuted(previous);
+      mix.remove(snapshot);
+    }
+    if (id.isEmpty()) mix.remove("membership/" + profile);
+    else mix.setValue("membership/" + profile, id);
+    if (!id.isEmpty() && groupMuted(id)) {
+      mix.setValue("groupSnapshots/" + id + "/" + profile, mix.value(profile + "/mute", false));
+      mix.setValue(profile + "/mute", true);
+      for (auto ch : inputs)
+        if (ch->profile == profile && !ch->mute->isChecked()) ch->setMuted(true);
+    }
+    scheduleLayout();
+  }
+  void createGroup(QString profile = {}) {
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, QCoreApplication::translate("WaveMixer", "Create group"), QCoreApplication::translate("WaveMixer", "Group name"),
+        QLineEdit::Normal, {}, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    const QString id = QUuid::createUuid().toString(QUuid::Id128);
+    mix.setValue("groups/" + id, name);
+    if (!profile.isEmpty()) assignGroup(profile, id);
+    else scheduleLayout();
+  }
+  void setGroupMuted(const QString &id, bool muted) {
+    mix.beginGroup("membership");
+    const auto profiles = mix.childKeys();
+    mix.endGroup();
+    for (const auto &profile : profiles) {
+      if (groupOf(profile) != id) continue;
+      const QString snapshot = "groupSnapshots/" + id + "/" + profile;
+      bool target = muted;
+      if (muted) mix.setValue(snapshot, mix.value(profile + "/mute", false));
+      else target = mix.value(snapshot, false).toBool();
+      mix.setValue(profile + "/mute", target);
+      for (auto ch : inputs)
+        if (ch->profile == profile && ch->mute->isChecked() != target) ch->setMuted(target);
+      if (!muted) mix.remove(snapshot);
+    }
+    mix.setValue("groupMuted/" + id, muted);
+    scheduleLayout();
+  }
+  bool masterMuted() const { return mix.value("master/muted", false).toBool(); }
+  void updateMasterButton() {
+    const bool muted = masterMuted();
+    masterMute->setChecked(muted);
+    masterMute->setIcon(speakerIcon(muted));
+    masterMute->setToolTip(muted ? QCoreApplication::translate("WaveMixer", "Unmute all outputs") : QCoreApplication::translate("WaveMixer", "Mute all outputs"));
+  }
+  void setMasterMuted(bool muted) {
+    for (const auto &key : mix.allKeys()) {
+      if (!key.startsWith("output-") || !key.endsWith("/mute") || key.count('/') != 1) continue;
+      const QString profile = key.section('/', 0, 0);
+      const QString snapshot = "masterSnapshots/" + profile;
+      if (muted) mix.setValue(snapshot, mix.value(key, false));
+      const bool target = muted ? true : mix.value(snapshot, false).toBool();
+      mix.setValue(key, target);
+      for (auto ch : outputs)
+        if (ch->profile == profile && ch->mute->isChecked() != target) ch->setMuted(target);
+      if (!muted) mix.remove(snapshot);
+    }
+    mix.setValue("master/muted", muted);
+    updateMasterButton();
+    scheduleLayout();
+  }
+  void groupMenu(const QString &id, QPoint pos) {
+    QMenu menu(this);
+    auto rename = menu.addAction(QCoreApplication::translate("WaveMixer", "Rename group…"));
+    auto remove = menu.addAction(QCoreApplication::translate("WaveMixer", "Remove group…"));
+    auto choice = menu.exec(pos);
+    if (choice == rename) {
+      bool ok = false;
+      const auto name = QInputDialog::getText(this, QCoreApplication::translate("WaveMixer", "Rename group"), QCoreApplication::translate("WaveMixer", "Group name"),
+          QLineEdit::Normal, groupName(id), &ok).trimmed();
+      if (ok && !name.isEmpty()) mix.setValue("groups/" + id, name);
+    } else if (choice == remove && QMessageBox::question(this, QCoreApplication::translate("WaveMixer", "Remove group"),
+        QCoreApplication::translate("WaveMixer", "Remove this group and keep its channels?")) == QMessageBox::Yes) {
+      if (groupMuted(id)) setGroupMuted(id, false);
+      mix.beginGroup("membership");
+      const auto profiles = mix.childKeys();
+      mix.endGroup();
+      for (const auto &profile : profiles)
+        if (groupOf(profile) == id) mix.remove("membership/" + profile);
+      mix.remove("groups/" + id);
+      mix.remove("groupMuted/" + id);
+    }
+    scheduleLayout();
+  }
+  bool routeMuted(const Pair &key) const {
+    return mix.value(routeKey(key) + "/muted", false).toBool();
+  }
+  void setRouteMuted(const Pair &key, bool muted) {
+    if (!inputs.contains(key.first) || !outputs.contains(key.second)) return;
+    const QString path = routeKey(key);
+    int level = mix.value(path, pw->routeVolume(key.first, key.second)).toInt();
+    if (level < 0) return;
+    if (pw->setRouteVolume(key.first, key.second, muted ? 0 : level)) {
+      mix.setValue(path, level);
+      mix.setValue(path + "/muted", muted);
+    }
   }
 
   void restoreRoutes(Channel *in) {
@@ -477,7 +678,8 @@ class Mixer : public QWidget {
         if (enabled) {
           if (state != PW::On && pw->audioRoute(in->id, out->id, 1) != PW::On)
             continue;
-          if (!pw->setRouteVolume(in->id, out->id, level)) continue;
+          if (!pw->setRouteVolume(in->id, out->id,
+                                  mix.value(path + "/muted", false).toBool() ? 0 : level)) continue;
         } else if (state != PW::Off && pw->audioRoute(in->id, out->id, 0) != PW::Off)
           continue;
         in->restored.insert(out->id);
@@ -494,58 +696,190 @@ class Mixer : public QWidget {
         facility == PA_SUBSCRIPTION_EVENT_SERVER)
       m->rescan = true;
   }
+  void addInputRow(Channel *in, int row, bool visible) {
+    grid->addWidget(in, row, 0);
+    in->setVisible(visible);
+    in->mute->setEnabled(!groupMuted(groupOf(in->profile)));
+    int col = 1;
+    for (auto out : outputs) {
+      Pair key(in->id, out->id);
+      auto b = new Send;
+      watchWheel(b);
+      const auto label = in->title->toolTip() + " → " + out->title->toolTip();
+      b->setToolTip(label);
+      b->gain->setAccessibleName(label);
+      b->toggle->setAccessibleName(label + " link");
+      b->mute->setAccessibleName(label);
+      connect(b->gain, &QSlider::valueChanged, this, [this, key, b](int v) {
+        if (pw->setRouteVolume(key.first, key.second, v)) {
+          mix.setValue(routeKey(key), v);
+        } else {
+          status->setText(QCoreApplication::translate("WaveMixer", "Could not adjust route · check PipeWire Graph"));
+          QSignalBlocker block(b->gain);
+          const int actual = pw->routeVolume(key.first, key.second);
+          b->gain->setValue(actual);
+          b->value->setText(QString::number(actual) + "%");
+        }
+      });
+      connect(b->mute, &QPushButton::clicked, this, [this, key](bool on) {
+        setRouteMuted(key, on);
+        refreshRoutes();
+      });
+      connect(b->toggle, &QPushButton::clicked, this, [this, key](bool on) {
+        auto result = pw->audioRoute(key.first, key.second, on);
+        if (result == (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off)) {
+          inputs[key.first]->restored.insert(key.second);
+          mix.setValue(routeKey(key), on ? 100 : -1);
+          mix.remove(routeKey(key) + "/muted");
+        } else status->setText(QCoreApplication::translate("WaveMixer", "Route incomplete · check PipeWire Graph"));
+        refreshRoutes();
+      });
+      grid->addWidget(b, row, col++);
+      b->setVisible(visible);
+      routes.insert(key, b);
+    }
+  }
+
+  QList<Pair> groupMembers(const QString &id, uint out) const {
+    QList<Pair> members;
+    for (auto in : inputs)
+      if (groupOf(in->profile) == id) members.append({in->id, out});
+    return members;
+  }
+  void addGroupRow(const QString &id, int row) {
+    auto frame = new QFrame;
+    frame->setObjectName("strip");
+    frame->setFixedWidth(MixerColumnWidth);
+    auto layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(11, 7, 11, 7);
+    auto top = new QHBoxLayout;
+    auto expand = new QPushButton;
+    expand->setObjectName("groupExpand");
+    const bool expanded = mix.value("expanded/" + id, false).toBool();
+    const QString name = groupName(id);
+    expand->setText((expanded ? "▾  " : "▸  ") + name);
+    expand->setToolTip(name);
+    expand->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    top->addWidget(expand, 1);
+    auto mute = new QPushButton;
+    mute->setFixedSize(26, 22);
+    mute->setCheckable(true);
+    mute->setChecked(groupMuted(id));
+    mute->setIcon(speakerIcon(groupMuted(id)));
+    mute->setToolTip(groupMuted(id) ? QCoreApplication::translate("WaveMixer", "Unmute group") : QCoreApplication::translate("WaveMixer", "Mute group"));
+    top->addWidget(mute);
+    layout->addLayout(top);
+    int count = 0;
+    for (auto in : inputs) if (groupOf(in->profile) == id) ++count;
+    auto caption = new QLabel(QCoreApplication::translate("WaveMixer", "Group · %1 sources").arg(count));
+    layout->addWidget(caption);
+    connect(expand, &QPushButton::clicked, this, [this, id, expanded] {
+      mix.setValue("expanded/" + id, !expanded);
+      scheduleLayout();
+    });
+    connect(mute, &QPushButton::clicked, this, [this, id](bool on) { setGroupMuted(id, on); });
+    frame->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(frame, &QWidget::customContextMenuRequested, this, [this, frame, id](QPoint p) {
+      groupMenu(id, frame->mapToGlobal(p));
+    });
+    watchWheel(frame);
+    grid->addWidget(frame, row, 0);
+    groupStrips.insert(id, frame);
+    int col = 1;
+    for (auto out : outputs) {
+      auto b = new Send;
+      watchWheel(b);
+      grid->addWidget(b, row, col++);
+      groupRoutes.insert({id, out->id}, b);
+      connect(b->toggle, &QPushButton::clicked, this, [this, id, outId = out->id](bool on) {
+        for (const auto &key : groupMembers(id, outId)) {
+          auto cell = routes.value(key);
+          if (cell && cell->toggle->isEnabled() && cell->toggle->isChecked() != on)
+            cell->toggle->click();
+        }
+        refreshRoutes();
+      });
+      connect(b->gain, &QSlider::valueChanged, this, [this, id, outId = out->id](int v) {
+        for (const auto &key : groupMembers(id, outId)) {
+          auto cell = routes.value(key);
+          if (!cell || !cell->toggle->isChecked()) continue;
+          const QString path = routeKey(key);
+          if (routeMuted(key)) mix.setValue(path, v);
+          else if (pw->setRouteVolume(key.first, key.second, v)) mix.setValue(path, v);
+        }
+      });
+      connect(b->mute, &QPushButton::clicked, this, [this, id, outId = out->id](bool on) {
+        for (const auto &key : groupMembers(id, outId)) {
+          auto cell = routes.value(key);
+          if (!cell || !cell->toggle->isChecked()) continue;
+          const QString snapshot = "groupSendSnapshots/" + id + "/" + outputs[outId]->profile
+              + "/" + inputs[key.first]->profile;
+          if (on) {
+            mix.setValue(snapshot, routeMuted(key));
+            setRouteMuted(key, true);
+          } else {
+            setRouteMuted(key, mix.value(snapshot, false).toBool());
+            mix.remove(snapshot);
+          }
+        }
+        refreshRoutes();
+      });
+    }
+  }
+
   bool dirty = true;
   void refreshRoutes(bool restore = false) {
     if (restore)
       for (auto in : inputs) restoreRoutes(in);
     if (dirty) {
-      qDeleteAll(routes);
-      routes.clear();
+      qDeleteAll(routes); routes.clear();
+      qDeleteAll(groupRoutes); groupRoutes.clear();
+      qDeleteAll(groupStrips); groupStrips.clear();
       int col = 1;
-      for (auto out : outputs)
+      for (auto out : outputs) {
         grid->addWidget(out, 0, col++);
-      int row = 1;
-      for (auto in : inputs) {
-        grid->addWidget(in, row, 0);
-        col = 1;
-        for (auto out : outputs) {
-          Pair key(in->id, out->id);
-          auto b = new Send;
-          watchWheel(b);
-          auto label = in->title->toolTip() + " → " + out->title->toolTip();
-          b->setToolTip(label);
-          b->gain->setAccessibleName(label);
-          b->toggle->setAccessibleName(label + " link");
-          connect(b->gain, &QSlider::valueChanged, this, [this, key, b](int v) {
-            if (pw->setRouteVolume(key.first, key.second, v)) {
-              mix.setValue(routeKey(key), v);
-            } else {
-              status->setText(QCoreApplication::translate("WaveMixer", "Could not adjust route · check PipeWire Graph"));
-              QSignalBlocker block(b->gain);
-              int actual = pw->routeVolume(key.first, key.second);
-              b->gain->setValue(actual);
-              b->value->setText(QString::number(actual) + "%");
-            }
-          });
-          grid->addWidget(b, row, col++);
-          routes.insert(key, b);
-          connect(b->toggle, &QPushButton::clicked, this, [this, key](bool on) {
-            auto result = pw->audioRoute(key.first, key.second, on);
-            if (result == (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off)) {
-              inputs[key.first]->restored.insert(key.second);
-              mix.setValue(routeKey(key), on ? 100 : -1);
-            } else
-              status->setText(QCoreApplication::translate("WaveMixer", "Route incomplete · check PipeWire Graph"));
-            refreshRoutes();
-          });
-        }
-        ++row;
+        out->mute->setEnabled(!masterMuted());
       }
+      int row = 1;
+      QSet<uint> placed;
+      for (const auto &id : groupIds()) {
+        addGroupRow(id, row++);
+        const bool expanded = mix.value("expanded/" + id, false).toBool();
+        for (auto in : inputs) if (groupOf(in->profile) == id) {
+          addInputRow(in, row++, expanded);
+          placed.insert(in->id);
+        }
+      }
+      for (auto in : inputs) if (!placed.contains(in->id)) addInputRow(in, row++, true);
       dirty = false;
     }
     for (auto it = routes.begin(); it != routes.end(); ++it) {
-      auto state = pw->audioRoute(it.key().first, it.key().second);
-      it.value()->sync(state, pw->routeVolume(it.key().first, it.key().second));
+      const auto state = pw->audioRoute(it.key().first, it.key().second);
+      const bool muted = routeMuted(it.key());
+      const int level = muted ? mix.value(routeKey(it.key()), 100).toInt()
+          : pw->routeVolume(it.key().first, it.key().second);
+      it.value()->sync(state, level, muted);
+    }
+    for (auto it = groupRoutes.begin(); it != groupRoutes.end(); ++it) {
+      const auto members = groupMembers(it.key().first, it.key().second);
+      int linked = 0, available = 0, muted = 0, level = 100;
+      for (const auto &key : members) {
+        auto cell = routes.value(key);
+        if (!cell) continue;
+        if (cell->toggle->isEnabled()) ++available;
+        if (cell->toggle->isChecked()) {
+          ++linked;
+          if (routeMuted(key)) ++muted;
+          level = mix.value(routeKey(key), pw->routeVolume(key.first, key.second)).toInt();
+        }
+      }
+      const auto state = !available ? qpwgraph_pipewire::Unavailable
+          : linked == available ? qpwgraph_pipewire::On
+          : linked ? qpwgraph_pipewire::Partial : qpwgraph_pipewire::Off;
+      it.value()->sync(state, level, linked > 0 && muted == linked);
+      it.value()->mute->setEnabled(linked > 0);
+      it.value()->mute->setChecked(linked > 0 && muted == linked);
+      it.value()->mute->setIcon(speakerIcon(linked > 0 && muted == linked));
     }
   }
   QLabel *status = new QLabel;
@@ -651,6 +985,10 @@ class Mixer : public QWidget {
     dirty = true;
     qDeleteAll(routes);
     routes.clear();
+    qDeleteAll(groupRoutes);
+    groupRoutes.clear();
+    qDeleteAll(groupStrips);
+    groupStrips.clear();
     qDeleteAll(inputs);
     inputs.clear();
     qDeleteAll(outputs);
@@ -788,6 +1126,8 @@ public:
  #wave QPushButton:checked{background:#903e55}
  #wave QFrame#cell{background:#1d212c;border-radius:8px}
  #wave QFrame#cell:hover{background:#252b39}
+ #wave QFrame#cell[muted="true"]{background:#392229}
+ #wave QPushButton#routeMute:checked{background:#b52f45}
  #wave QPushButton#send{background:transparent;color:#929db7;font-size:12px;border-radius:5px}
  #wave QSlider::sub-page:horizontal{background:#7598ff}
  #wave #cell QSlider::sub-page:horizontal{background:#54dcb0}
@@ -814,6 +1154,7 @@ public:
     menus->setNativeMenuBar(false);
     auto mixer = menus->addMenu(QCoreApplication::translate("WaveMixer", "&Mixer"));
     mixer->addAction(QCoreApplication::translate("WaveMixer", "Create virtual output…"), this, &Mixer::createVirtual);
+    mixer->addAction(QCoreApplication::translate("WaveMixer", "Create group…"), this, [this] { createGroup(); });
     mixer->addAction(win->findChild<QAction *>("graphOptionsAction"));
     auto startup = mixer->addAction(QCoreApplication::translate("WaveMixer", "Start at login"));
     startup->setCheckable(true);
@@ -884,6 +1225,11 @@ public:
     header->addWidget(brand);
     header->addStretch();
     header->addWidget(status);
+    masterMute->setCheckable(true);
+    masterMute->setFixedSize(32, 28);
+    updateMasterButton();
+    connect(masterMute, &QPushButton::clicked, this, [this](bool on) { setMasterMuted(on); });
+    header->addWidget(masterMute);
     auto graph = new QPushButton(QCoreApplication::translate("WaveMixer", "  PipeWire Graph  →  "));
     header->addSpacing(15);
     header->addWidget(graph);
