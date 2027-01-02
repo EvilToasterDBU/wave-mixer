@@ -55,6 +55,8 @@ public:
 
 	// PipeWire port (dis)connection.
 	void connectPorts(qpwgraph_port *port1, qpwgraph_port *port2, bool is_connect);
+	struct AudioFilter { uint serial; QString name; bool easyEffects; };
+	QList<AudioFilter> audioFilters();
 	int routeVolume(uint source, uint sink) const;
 	bool setRouteVolume(uint source, uint sink, int value);
 	enum Route { Unavailable, Off, Partial, On };

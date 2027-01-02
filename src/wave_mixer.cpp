@@ -217,6 +217,25 @@ QIcon mosaicIcon(const QList<QIcon> &icons) {
   return QIcon(pix);
 }
 
+bool isEasyEffects(const QString &name) {
+  return name.contains("easyeffects", Qt::CaseInsensitive) ||
+         name.contains("easy effects", Qt::CaseInsensitive) ||
+         name.contains("ee_", Qt::CaseInsensitive);
+}
+QIcon microphoneIcon() {
+  QPixmap pix(24, 24);
+  pix.fill(Qt::transparent);
+  QPainter p(&pix);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(QPen(QColor("#e5e8f4"), 1.7, Qt::SolidLine, Qt::RoundCap));
+  p.setBrush(QColor("#e5e8f4"));
+  p.drawRoundedRect(QRectF(9, 3, 6, 12), 3, 3);
+  p.setBrush(Qt::NoBrush);
+  p.drawArc(QRectF(6, 8, 12, 11), 180 * 16, 180 * 16);
+  p.drawLine(12, 19, 12, 22);
+  p.drawLine(9, 22, 15, 22);
+  return QIcon(pix);
+}
 QIcon groupHeaderIcon(const QIcon &icon) {
   QPixmap pix(48, 24);
   pix.fill(Qt::transparent);
@@ -254,6 +273,10 @@ struct Channel : QFrame {
   pa_context *context;
   uint32_t id;
   bool output;
+  bool capture = false;
+  bool recording = false;
+  bool filter = false;
+  bool easyEffects = false;
   QString profile, appKey;
   QIcon appIcon;
   QLabel *appBadge = nullptr;
@@ -326,7 +349,9 @@ struct Channel : QFrame {
     value->setText(QString::number(v) + "%");
     const auto effective = pa_volume_t(qint64(v) * groupGain * PA_VOLUME_NORM / 10000);
     pa_cvolume_scale(&volume, effective);
-    submit(output ? pa_context_set_sink_volume_by_index(context, id, &volume, nullptr, nullptr)
+    submit(recording ? pa_context_set_source_output_volume(context, id, &volume, nullptr, nullptr)
+         : capture ? pa_context_set_source_volume_by_index(context, id, &volume, nullptr, nullptr)
+         : output ? pa_context_set_sink_volume_by_index(context, id, &volume, nullptr, nullptr)
                   : pa_context_set_sink_input_volume(context, id, &volume, nullptr, nullptr));
   }
   void setGroupGain(int factor, int base) {
@@ -360,7 +385,9 @@ struct Channel : QFrame {
     mute->setChecked(on);
     mute->setIcon(speakerIcon(on));
     mute->setToolTip(on ? QCoreApplication::translate("WaveMixer", "Unmute") : QCoreApplication::translate("WaveMixer", "Mute"));
-    submit(output ? pa_context_set_sink_mute_by_index(context, id, on, nullptr, nullptr)
+    submit(recording ? pa_context_set_source_output_mute(context, id, on, nullptr, nullptr)
+         : capture ? pa_context_set_source_mute_by_index(context, id, on, nullptr, nullptr)
+         : output ? pa_context_set_sink_mute_by_index(context, id, on, nullptr, nullptr)
                   : pa_context_set_sink_input_mute(context, id, on, nullptr, nullptr));
   }
   bool eventFilter(QObject *obj, QEvent *event) override {
@@ -384,6 +411,11 @@ struct Channel : QFrame {
     }
   }
   void monitor(QString name) {
+    if (easyEffects || isEasyEffects(name)) {
+      stopMeter();
+      device.clear();
+      return;
+    }
     if (device == name && meter &&
         PA_STREAM_IS_GOOD(pa_stream_get_state(meter)))
       return;
@@ -398,7 +430,7 @@ struct Channel : QFrame {
     meter = pa_stream_new(context, "Wave peak", &spec, nullptr);
     if (!meter)
       return;
-    if (!output && pa_stream_set_monitor_stream(meter, id) < 0) {
+    if (!output && !capture && pa_stream_set_monitor_stream(meter, id) < 0) {
       stopMeter();
       return;
     }
@@ -528,13 +560,25 @@ class Mixer : public QWidget {
 
   void pinInputColumn() {
     if (!scrollArea) return;
-    const int offset = scrollArea->horizontalScrollBar()->value();
-    for (int row = 0; row < grid->rowCount(); ++row) {
+    const int x = scrollArea->horizontalScrollBar()->value();
+    const int y = scrollArea->verticalScrollBar()->value();
+    for (int row = 1; row < grid->rowCount(); ++row) {
       auto item = grid->itemAtPosition(row, 0);
       if (!item || !item->widget()) continue;
       auto widget = item->widget();
-      widget->move(offset, widget->y());
+      widget->move(x, grid->cellRect(row, 0).y());
       widget->raise();
+    }
+    for (int col = 1; col < grid->columnCount(); ++col) {
+      auto item = grid->itemAtPosition(0, col);
+      if (!item || !item->widget()) continue;
+      auto widget = item->widget();
+      widget->move(grid->cellRect(0, col).x(), y);
+      widget->raise();
+    }
+    if (auto item = grid->itemAtPosition(0, 0); item && item->widget()) {
+      item->widget()->move(x, y);
+      item->widget()->raise();
     }
   }
   void schedulePin() {
@@ -552,6 +596,9 @@ class Mixer : public QWidget {
   QMap<QString, QProgressBar *> groupMeters;
   QMap<GroupPair, Send *> groupRoutes;
   QPushButton *masterMute = new QPushButton(this);
+  QPushButton *showHidden = new QPushButton(this);
+  QPushButton *showEasyEffects = new QPushButton(this);
+  QPushButton *hideEmptyGroups = new QPushButton(this);
   // The graph uses transient serials. Only persistent device and application
   // identities belong on disk. Absence of a send differs from a silent send.
   QSettings mix{QSettings::IniFormat, QSettings::UserScope, "wave-mixer", "mix"};
@@ -664,10 +711,15 @@ class Mixer : public QWidget {
     QPointer<Channel> guard(ch);
     QMenu menu(this);
     auto rename = menu.addAction(QCoreApplication::translate("WaveMixer", "Rename channel…"));
+    QAction *visibility = nullptr;
+    if (!ch->output && !ch->profile.isEmpty())
+      visibility = menu.addAction(mix.value("hidden/" + ch->profile, false).toBool()
+          ? QCoreApplication::translate("WaveMixer", "Show source")
+          : QCoreApplication::translate("WaveMixer", "Hide source"));
     QMenu *groups = nullptr;
     QAction *newGroup = nullptr, *ungroup = nullptr;
     QMap<QAction *, QString> assignments;
-    if (!ch->output) {
+    if (!ch->output && !ch->filter) {
       groups = menu.addMenu(QCoreApplication::translate("WaveMixer", "Move to group"));
       newGroup = groups->addAction(QCoreApplication::translate("WaveMixer", "Create group…"));
       ungroup = groups->addAction(QCoreApplication::translate("WaveMixer", "No group"));
@@ -694,6 +746,11 @@ class Mixer : public QWidget {
         mix.setValue(guard->profile + "/alias", name);
         guard->displayName(name);
       }
+    } else if (visibility && selected == visibility) {
+      const QString key = "hidden/" + ch->profile;
+      if (mix.value(key, false).toBool()) mix.remove(key);
+      else mix.setValue(key, true);
+      scheduleLayout();
     } else if (newGroup && selected == newGroup) createGroup(ch->profile);
     else if (ungroup && selected == ungroup) assignGroup(ch->profile, {});
     else if (assignments.contains(selected)) assignGroup(ch->profile, assignments.value(selected));
@@ -1056,14 +1113,26 @@ class Mixer : public QWidget {
     const auto facility = event & PA_SUBSCRIPTION_EVENT_FACILITY_MASK;
     if (facility == PA_SUBSCRIPTION_EVENT_SINK ||
         facility == PA_SUBSCRIPTION_EVENT_SINK_INPUT ||
+        facility == PA_SUBSCRIPTION_EVENT_SOURCE_OUTPUT ||
+        facility == PA_SUBSCRIPTION_EVENT_SOURCE ||
         facility == PA_SUBSCRIPTION_EVENT_SERVER)
       m->rescan = true;
   }
+  bool effectVisible(Channel *ch) const {
+    return !ch->easyEffects || showEasyEffects->isChecked();
+  }
+  bool sourceVisible(Channel *in) const {
+    return effectVisible(in) && (!mix.value("hidden/" + in->profile, false).toBool() || showHidden->isChecked());
+  }
   void addInputRow(Channel *in, int row, bool visible) {
+    visible = visible && sourceVisible(in);
+    const bool hidden = mix.value("hidden/" + in->profile, false).toBool();
+    in->setProperty("hiddenSource", hidden);
+    in->setToolTip(hidden ? QCoreApplication::translate("WaveMixer", "Hidden source") : QString());
     grid->addWidget(in, row, 0);
     in->setGrouped(!groupOf(in->profile).isEmpty());
     in->setVisible(visible);
-    in->mute->setEnabled(!groupMuted(groupOf(in->profile)));
+    in->mute->setEnabled(!in->filter && !groupMuted(groupOf(in->profile)));
     int col = 1;
     for (auto out : outputs) {
       Pair key(in->id, out->id);
@@ -1100,7 +1169,7 @@ class Mixer : public QWidget {
         refreshRoutes();
       });
       grid->addWidget(b, row, col++);
-      b->setVisible(visible);
+      b->setVisible(visible && effectVisible(out));
       routes.insert(key, b);
     }
   }
@@ -1198,6 +1267,7 @@ class Mixer : public QWidget {
       watchWheel(b);
       grid->addWidget(b, row, col++);
       groupRoutes.insert({id, out->id}, b);
+      b->setVisible(effectVisible(out));
       b->setEmpty(groupMembers(id, out->id).isEmpty());
       connect(b->toggle, &QPushButton::clicked, this, [this, id, outId = out->id](bool on) {
         for (const auto &key : groupMembers(id, outId)) {
@@ -1247,11 +1317,16 @@ class Mixer : public QWidget {
       int col = 1;
       for (auto out : outputs) {
         grid->addWidget(out, 0, col++);
-        out->mute->setEnabled(!masterMuted());
+        out->setVisible(effectVisible(out));
+        out->mute->setEnabled(!out->filter && !masterMuted());
       }
       int row = 1;
       QSet<uint> placed;
       for (const auto &id : groupIds()) {
+        bool hasVisibleMembers = false;
+        for (auto in : inputs)
+          if (groupOf(in->profile) == id && sourceVisible(in)) hasVisibleMembers = true;
+        if (hideEmptyGroups->isChecked() && !hasVisibleMembers) continue;
         addGroupRow(id, row++);
         const bool expanded = mix.value("expanded/" + id, false).toBool();
         for (auto in : inputs) if (groupOf(in->profile) == id) {
@@ -1259,7 +1334,7 @@ class Mixer : public QWidget {
           placed.insert(in->id);
         }
       }
-      for (auto in : inputs) if (!placed.contains(in->id)) addInputRow(in, row++, true);
+      for (auto in : inputs) if (!placed.contains(in->id) && groupOf(in->profile).isEmpty()) addInputRow(in, row++, true);
       dirty = false;
       schedulePin();
     }
@@ -1314,7 +1389,7 @@ class Mixer : public QWidget {
   }
   void prune(QMap<uint32_t, Channel *> &map) {
     for (auto id : map.keys())
-      if (!seen.contains(id)) {
+      if (!seen.contains(id) && !map[id]->filter && !(&map == &outputs && map[id]->recording)) {
         dirty = true;
         claimed.remove(map[id]->profile);
         if (&map == &outputs)
@@ -1323,28 +1398,137 @@ class Mixer : public QWidget {
       }
     seen.clear();
   }
-  static void streams(pa_context *, const pa_sink_input_info *i, int end,
-                      void *data) {
+  static void sources(pa_context *c, const pa_source_info *i, int end, void *data) {
     auto m = static_cast<Mixer *>(data);
     if (end) {
       if (end < 0) m->rescan = true;
-      if (end > 0)
-        m->prune(m->inputs);
+      auto op = pa_context_get_sink_input_info_list(c, streams, m);
+      if (!op) {
+        m->busy = false;
+        m->rescan = true;
+        m->requestClock.invalidate();
+      }
+      submit(op);
+      return;
+    }
+    // Sink monitors already appear as outputs. Only expose capture devices here.
+    if (i->monitor_of_sink != PA_INVALID_INDEX) return;
+    auto ch = m->get(i->index, false);
+    ch->capture = true;
+    ch->easyEffects = isEasyEffects(QString::fromUtf8(i->name)) || isEasyEffects(QString::fromUtf8(i->description));
+    ch->sync(QString::fromUtf8(i->description), i->volume, i->mute);
+    ch->gain->setEnabled(pa_cvolume_valid(&i->volume));
+    static const QIcon icon = microphoneIcon();
+    ch->appKey = keyFor({"capture", QString::fromUtf8(i->name)});
+    ch->setAppIcon(icon);
+    if (ch->appBadge) ch->appBadge->setToolTip(QCoreApplication::translate("WaveMixer", "Microphone"));
+    m->identify(ch, "input-" + keyFor({"capture", QString::fromUtf8(i->name)}),
+                i->volume, i->mute, pa_cvolume_valid(&i->volume));
+    ch->setToolTip(QString::fromUtf8(i->name));
+    ch->monitor(QString::fromUtf8(i->name));
+  }
+  void syncFilters() {
+    QSet<uint32_t> found;
+    for (const auto &node : pw->audioFilters()) {
+      // Pulse streams already represented in the matrix must not be duplicated.
+      if ((inputs.contains(node.serial) && !inputs[node.serial]->filter) ||
+          (outputs.contains(node.serial) && !outputs[node.serial]->filter)) continue;
+      found.insert(node.serial);
+      for (bool out : {false, true}) {
+        auto ch = get(node.serial, out);
+        if (!ch->filter) {
+          ch->filter = true;
+          ch->profile = (out ? "output-" : "input-") + keyFor({"filter", node.name});
+          ch->appKey = keyFor({"filter", node.name});
+          ch->setAppIcon(QIcon::fromTheme("audio-x-generic", microphoneIcon()));
+          ch->gain->setEnabled(false);
+          ch->mute->setEnabled(false);
+          dirty = true;
+        }
+        if (ch->easyEffects != node.easyEffects) {
+          ch->easyEffects = node.easyEffects;
+          dirty = true;
+        }
+        ch->originalName = node.name;
+        ch->displayName(mix.value(ch->profile + "/alias").toString());
+      }
+    }
+    bool easyActive = false;
+    for (auto ch : inputs) if (ch->easyEffects) easyActive = true;
+    for (auto ch : outputs) if (ch->easyEffects) easyActive = true;
+    showEasyEffects->setVisible(easyActive);
+    for (auto *map : {&inputs, &outputs}) {
+      for (auto id : map->keys()) if ((*map)[id]->filter && !found.contains(id)) {
+        delete map->take(id);
+        dirty = true;
+      }
+    }
+  }
+  QSet<uint32_t> recordingSeen;
+  static void recordings(pa_context *, const pa_source_output_info *i, int end, void *data) {
+    auto m = static_cast<Mixer *>(data);
+    if (end) {
+      if (end < 0) m->rescan = true;
       if (end > 0) {
+        for (auto id : m->outputs.keys()) {
+          auto ch = m->outputs[id];
+          if (ch->recording && !m->recordingSeen.contains(id)) {
+            m->claimed.remove(ch->profile);
+            for (auto in : m->inputs) in->restored.remove(id);
+            delete m->outputs.take(id);
+            m->dirty = true;
+          }
+        }
+        m->syncFilters();
         m->refreshRoutes(true);
         m->restoreVirtuals();
         m->mix.sync();
       }
+      m->recordingSeen.clear();
       m->busy = false;
       m->requestClock.invalidate();
       m->status->setText(QCoreApplication::translate("WaveMixer", "Channels: %1 / Outputs: %2")
-                             .arg(m->inputs.size())
-                             .arg(m->outputs.size()));
+          .arg(m->inputs.size()).arg(m->outputs.size()));
+      return;
+    }
+    const QString streamName = QString::fromUtf8(i->name);
+    const QString app = QString::fromUtf8(pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_NAME));
+    if (streamName == "Wave peak" || app == "qpwgraph Wave") return;
+    m->recordingSeen.insert(i->index);
+    auto ch = m->get(i->index, true);
+    ch->recording = true;
+    const QString label = app.isEmpty() ? streamName : app;
+    ch->sync(label, i->volume, i->mute);
+    ch->gain->setEnabled(i->has_volume && i->volume_writable);
+    m->identify(ch, "output-" + keyFor({"recording", app, streamName}),
+                i->volume, i->mute, i->has_volume && i->volume_writable);
+    ch->setToolTip(streamName);
+  }
+  static void streams(pa_context *, const pa_sink_input_info *i, int end,
+                      void *data) {
+    auto m = static_cast<Mixer *>(data);
+    if (end) {
+      if (end < 0) {
+        m->rescan = true;
+        m->busy = false;
+        m->requestClock.invalidate();
+        return;
+      }
+      m->prune(m->inputs);
+      m->recordingSeen.clear();
+      auto op = pa_context_get_source_output_info_list(m->ctx, recordings, m);
+      if (!op) {
+        m->busy = false;
+        m->rescan = true;
+        m->requestClock.invalidate();
+      }
+      submit(op);
       return;
     }
     auto ch = m->get(i->index, false);
     auto app = pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_NAME);
     QString name = QString::fromUtf8(app ? app : i->name);
+    ch->easyEffects = isEasyEffects(name);
     if (name == "OBS")
       name += " · " + QString::fromUtf8(i->name);
     ch->sync(name, i->volume, i->mute);
@@ -1380,7 +1564,7 @@ class Mixer : public QWidget {
       }
       m->prune(m->outputs);
       m->seen.clear();
-      auto op = pa_context_get_sink_input_info_list(c, streams, m);
+      auto op = pa_context_get_source_info_list(c, sources, m);
       if (!op) {
         m->busy = false;
         m->rescan = true;
@@ -1391,6 +1575,7 @@ class Mixer : public QWidget {
     }
     auto ch = m->get(i->index, true);
     ch->ownerModule = i->owner_module;
+    ch->easyEffects = isEasyEffects(QString::fromUtf8(i->name)) || isEasyEffects(QString::fromUtf8(i->description));
     const QString sinkName = QString::fromUtf8(i->name);
     ch->virtualName = sinkName.startsWith("wave_mixer_") &&
         m->mix.contains("virtuals/" + sinkName) ? sinkName : QString();
@@ -1452,7 +1637,7 @@ class Mixer : public QWidget {
     if (!subscribed) {
       pa_context_set_subscribe_callback(ctx, changed, this);
       submit(pa_context_subscribe(ctx, pa_subscription_mask_t(
-          PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SINK_INPUT |
+          PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SINK_INPUT | PA_SUBSCRIPTION_MASK_SOURCE | PA_SUBSCRIPTION_MASK_SOURCE_OUTPUT |
           PA_SUBSCRIPTION_MASK_SERVER), nullptr, nullptr));
       subscribed = true;
     }
@@ -1557,6 +1742,7 @@ public:
  #wave QLabel#brand{font-size:21px;font-weight:700}
  #wave QLabel#caption{background:#12141b;font-size:11px;font-weight:700;letter-spacing:2px;color:#969db4}
  #wave QFrame#strip{background:#222632;border-radius:10px}
+ #wave QFrame#strip[hiddenSource="true"]{border:1px dashed #778096}
  #wave QFrame#strip[grouped="true"]{border-left:3px solid #55ddc1}
  #wave QFrame#strip[groupHeader="true"]{background:#293b40;border:1px solid #40736d}
  #wave QFrame#cell[grouped="true"]{border-left:2px solid #39796e}
@@ -1665,6 +1851,31 @@ public:
     header->addWidget(brand);
     header->addStretch();
     header->addWidget(status);
+    showHidden->setCheckable(true);
+    showHidden->setText(QCoreApplication::translate("WaveMixer", "Show hidden"));
+    connect(showHidden, &QPushButton::toggled, this, [this](bool on) {
+      showHidden->setText(on ? QCoreApplication::translate("WaveMixer", "Hide hidden")
+                             : QCoreApplication::translate("WaveMixer", "Show hidden"));
+      scheduleLayout();
+    });
+    header->addWidget(showHidden);
+    showEasyEffects->setCheckable(true);
+    showEasyEffects->setChecked(mix.value("ui/showEasyEffects", true).toBool());
+    showEasyEffects->setText(QCoreApplication::translate("WaveMixer", "EasyEffects nodes"));
+    showEasyEffects->setVisible(false);
+    connect(showEasyEffects, &QPushButton::toggled, this, [this](bool on) {
+      mix.setValue("ui/showEasyEffects", on);
+      scheduleLayout();
+    });
+    header->addWidget(showEasyEffects);
+    hideEmptyGroups->setCheckable(true);
+    hideEmptyGroups->setChecked(mix.value("ui/hideEmptyGroups", false).toBool());
+    hideEmptyGroups->setText(QCoreApplication::translate("WaveMixer", "Hide empty groups"));
+    connect(hideEmptyGroups, &QPushButton::toggled, this, [this](bool on) {
+      mix.setValue("ui/hideEmptyGroups", on);
+      scheduleLayout();
+    });
+    header->addWidget(hideEmptyGroups);
     masterMute->setCheckable(true);
     masterMute->setFixedSize(32, 28);
     updateMasterButton();
@@ -1677,8 +1888,10 @@ public:
     graph->setMinimumHeight(32);
     auto scroll = scrollArea = new QScrollArea;
     auto content = new QWidget;
+    connect(scroll->verticalScrollBar(), &QScrollBar::valueChanged, this,
+            [this](int) { pinInputColumn(); schedulePin(); });
     connect(scroll->horizontalScrollBar(), &QScrollBar::valueChanged, this,
-            [this](int) { pinInputColumn(); });
+            [this](int) { pinInputColumn(); schedulePin(); });
     scroll->viewport()->installEventFilter(this);
     content->installEventFilter(this);
     grid->setContentsMargins(0, 0, 0, 0);

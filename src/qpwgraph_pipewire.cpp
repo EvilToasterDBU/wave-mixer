@@ -134,6 +134,7 @@ struct qpwgraph_pipewire::Node : public qpwgraph_pipewire::Object
 
 	QString node_name;
 	QString node_nick;
+	bool easy_effects = false;
 	uint serial = 0;
 	qpwgraph_item::Mode node_mode;
 	NodeType node_type;
@@ -493,6 +494,11 @@ void qpwgraph_registry_event_global (
 		}
 		if (auto item = pw->createNode(id, node_name, node_nick, node_mode, node_types)) {
 			item->serial = QString::fromUtf8(spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL)).toUInt();
+			const QString raw = QString::fromUtf8(spa_dict_lookup(props, PW_KEY_NODE_NAME)) + " " +
+				QString::fromUtf8(spa_dict_lookup(props, PW_KEY_APP_NAME));
+			item->easy_effects = raw.contains("easyeffects", Qt::CaseInsensitive) ||
+				raw.contains("easy effects", Qt::CaseInsensitive) ||
+				raw.contains("ee_", Qt::CaseInsensitive);
 			++nchanged;
 		}
 	}
@@ -763,6 +769,34 @@ struct qpwgraph_pipewire::Gain {
 		return !lanes.empty() && pw_filter_connect(filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) >= 0;
 	}
 };
+
+QList<qpwgraph_pipewire::AudioFilter> qpwgraph_pipewire::audioFilters()
+{
+	QMutexLocker locker(&m_mutex1);
+	QList<AudioFilter> result;
+	for (auto obj : m_objects) {
+		if (obj->type != Object::Node) continue;
+		auto node = static_cast<Node *>(obj);
+		if (!node->serial || node->node_name.contains("Wave.") ||
+		    node->node_name.contains("Wave peak", Qt::CaseInsensitive) ||
+		    node->node_name.contains("qpwgraph Wave", Qt::CaseInsensitive)) continue;
+		bool input = false, output = false;
+		for (auto port : node->node_ports) {
+			if (port->port_type != audioPortType()) continue;
+			input |= port->port_mode == qpwgraph_item::Input;
+			output |= port->port_mode == qpwgraph_item::Output;
+		}
+		if (input && output) {
+			const QString label = node->node_name + " " + node->node_nick;
+			const bool easy = node->easy_effects || label.contains("easyeffects", Qt::CaseInsensitive) ||
+				label.contains("easy effects", Qt::CaseInsensitive) ||
+				label.contains("ee_", Qt::CaseInsensitive) ||
+				label.contains("ee-", Qt::CaseInsensitive);
+			result.append({node->serial, node->node_name, easy});
+		}
+	}
+	return result;
+}
 
 int qpwgraph_pipewire::routeVolume(uint source, uint sink) const
 {
