@@ -277,6 +277,8 @@ struct Channel : QFrame {
   bool recording = false;
   bool filter = false;
   bool easyEffects = false;
+  bool defaultAlias = false;
+  QString systemName;
   QString profile, appKey;
   QIcon appIcon;
   QLabel *appBadge = nullptr;
@@ -347,6 +349,7 @@ struct Channel : QFrame {
   void applyGain(int v) {
     pending.start();
     value->setText(QString::number(v) + "%");
+    if (defaultAlias) return;
     const auto effective = pa_volume_t(qint64(v) * groupGain * PA_VOLUME_NORM / 10000);
     pa_cvolume_scale(&volume, effective);
     submit(recording ? pa_context_set_source_output_volume(context, id, &volume, nullptr, nullptr)
@@ -385,6 +388,7 @@ struct Channel : QFrame {
     mute->setChecked(on);
     mute->setIcon(speakerIcon(on));
     mute->setToolTip(on ? QCoreApplication::translate("WaveMixer", "Unmute") : QCoreApplication::translate("WaveMixer", "Mute"));
+    if (defaultAlias) return;
     submit(recording ? pa_context_set_source_output_mute(context, id, on, nullptr, nullptr)
          : capture ? pa_context_set_source_mute_by_index(context, id, on, nullptr, nullptr)
          : output ? pa_context_set_sink_mute_by_index(context, id, on, nullptr, nullptr)
@@ -543,7 +547,7 @@ struct Send : QFrame {
     if (!gain->isSliderDown()) {
       QSignalBlocker block(gain);
       gain->setValue(active ? volume : 0);
-      value->setText(active ? QString::number(volume) + "%" : "");
+      value->setText(active ? QString::number(qBound(0, volume, 100)) + "%" : "");
     }
   }
 };
@@ -558,6 +562,95 @@ class Mixer : public QWidget {
   QScrollArea *scrollArea = nullptr;
   double horizontalRemainder = 0;
 
+  uint sourceId(uint id) const { return id == DefaultInput ? defaultInputId : id; }
+  uint sinkId(uint id) const { return id == DefaultOutput ? defaultOutputId : id; }
+  qpwgraph_pipewire::Route routeState(uint in, uint out, int change = -1) {
+    return pw->audioRoute(sourceId(in), sinkId(out), change);
+  }
+  int routeLevel(uint in, uint out) { return pw->routeVolume(sourceId(in), sinkId(out)); }
+  bool routeSetLevel(uint in, uint out, int level) {
+    return pw->setRouteVolume(sourceId(in), sinkId(out), level);
+  }
+  static void serverInfo(pa_context *, const pa_server_info *info, void *data) {
+    if (!info) return;
+    auto m = static_cast<Mixer *>(data);
+    m->defaultInputName = QString::fromUtf8(info->default_source_name);
+    m->defaultOutputName = QString::fromUtf8(info->default_sink_name);
+  }
+  void syncDefaults() {
+    uint inId = 0, outId = 0;
+    for (auto ch : inputs)
+      if (!ch->defaultAlias && ch->capture && ch->systemName == defaultInputName) inId = ch->id;
+    for (auto ch : outputs)
+      if (!ch->defaultAlias && !ch->recording && !ch->filter && ch->systemName == defaultOutputName) outId = ch->id;
+    if (inId != defaultInputId || outId != defaultOutputId) {
+      // Remove only routes managed through the previous default alias.
+      for (auto in : inputs) for (auto out : outputs) {
+        if (!(in->id == DefaultInput && inId != defaultInputId) &&
+            !(out->id == DefaultOutput && outId != defaultOutputId)) continue;
+        if (mix.value(routeKey({in->id, out->id}), -1).toInt() >= 0 &&
+            sourceId(in->id) && sinkId(out->id)) {
+          pw->audioRoute(sourceId(in->id), sinkId(out->id), 0);
+          if (inputs.contains(sourceId(in->id)) && outputs.contains(sinkId(out->id)))
+            mix.setValue(routeKey({sourceId(in->id), sinkId(out->id)}), -1);
+        }
+        in->restored.remove(out->id);
+      }
+      defaultInputId = inId;
+      defaultOutputId = outId;
+      dirty = true;
+    }
+    auto alias = [this](uint id, bool output, const QString &label) {
+      auto &map = output ? outputs : inputs;
+      if (map.contains(id)) return;
+      auto ch = get(id, output);
+      ch->defaultAlias = true;
+      ch->profile = (output ? "output-" : "input-") + keyFor({"system-default"});
+      ch->originalName = label;
+      ch->displayName({});
+      ch->gain->setEnabled(false);
+      ch->mute->setEnabled(false);
+      if (!output) ch->setAppIcon(microphoneIcon());
+      connect(ch->gain, &QSlider::valueChanged, this, [this, output](int v) {
+        auto physical = output ? outputs.value(defaultOutputId) : inputs.value(defaultInputId);
+        if (physical && physical->gain->isEnabled()) physical->gain->setValue(v);
+      });
+      connect(ch->mute, &QPushButton::clicked, this, [this, output](bool on) {
+        auto physical = output ? outputs.value(defaultOutputId) : inputs.value(defaultInputId);
+        if (physical && physical->mute->isEnabled() && physical->mute->isChecked() != on)
+          physical->mute->click();
+      });
+      dirty = true;
+    };
+    alias(DefaultInput, false, QCoreApplication::translate("WaveMixer", "System default microphone"));
+    alias(DefaultOutput, true, QCoreApplication::translate("WaveMixer", "System default output"));
+    auto update = [this](QComboBox *box, bool output, const QString &selected) {
+      QSignalBlocker block(box);
+      box->clear();
+      auto &map = output ? outputs : inputs;
+      for (auto ch : map) {
+        if (ch->defaultAlias || ch->filter || ch->recording || (!output && !ch->capture)) continue;
+        box->addItem(ch->originalName, ch->systemName);
+      }
+      box->setCurrentIndex(box->findData(selected));
+    };
+    update(inputSelector, false, defaultInputName);
+    update(outputSelector, true, defaultOutputName);
+  }
+  void syncDefaultControls() {
+    auto sync = [](Channel *alias, Channel *physical) {
+      if (!alias) return;
+      alias->gain->setEnabled(physical && physical->gain->isEnabled());
+      alias->mute->setEnabled(physical && physical->mute->isEnabled());
+      if (!physical) {
+        alias->value->setText("—");
+        return;
+      }
+      alias->sync(alias->originalName, physical->volume, physical->mute->isChecked());
+    };
+    sync(inputs.value(DefaultInput), inputs.value(defaultInputId));
+    sync(outputs.value(DefaultOutput), outputs.value(defaultOutputId));
+  }
   void pinInputColumn() {
     if (!scrollArea) return;
     const int x = scrollArea->horizontalScrollBar()->value();
@@ -595,6 +688,12 @@ class Mixer : public QWidget {
   QMap<QString, QFrame *> groupStrips;
   QMap<QString, QProgressBar *> groupMeters;
   QMap<GroupPair, Send *> groupRoutes;
+  static constexpr uint DefaultInput = UINT32_MAX - 1;
+  static constexpr uint DefaultOutput = UINT32_MAX - 2;
+  uint defaultInputId = 0, defaultOutputId = 0;
+  QString defaultInputName, defaultOutputName;
+  QComboBox *inputSelector = new QComboBox(this);
+  QComboBox *outputSelector = new QComboBox(this);
   QPushButton *masterMute = new QPushButton(this);
   QPushButton *showHidden = new QPushButton(this);
   QPushButton *showEasyEffects = new QPushButton(this);
@@ -719,7 +818,7 @@ class Mixer : public QWidget {
     QMenu *groups = nullptr;
     QAction *newGroup = nullptr, *ungroup = nullptr;
     QMap<QAction *, QString> assignments;
-    if (!ch->output && !ch->filter) {
+    if (!ch->output && !ch->filter && !ch->defaultAlias) {
       groups = menu.addMenu(QCoreApplication::translate("WaveMixer", "Move to group"));
       newGroup = groups->addAction(QCoreApplication::translate("WaveMixer", "Create group…"));
       ungroup = groups->addAction(QCoreApplication::translate("WaveMixer", "No group"));
@@ -874,9 +973,11 @@ class Mixer : public QWidget {
     return id.isEmpty() ? 100 : qBound(0, mix.value("groupVolume/" + id, 100).toInt(), 100);
   }
   void setGroupVolume(const QString &id, int volume) {
-    mix.setValue("groupVolume/" + id, qBound(0, volume, 100));
+    volume = qBound(0, volume, 100);
+    mix.setValue("groupVolume/" + id, volume);
     for (auto ch : inputs) if (groupOf(ch->profile) == id)
       ch->setGroupGain(volume, mix.value(ch->profile + "/volume", ch->gain->value()).toInt());
+    refreshRoutes();
   }
   bool groupMuted(const QString &id) const {
     return mix.value("groupMuted/" + id, false).toBool();
@@ -1066,9 +1167,9 @@ class Mixer : public QWidget {
   void setRouteMuted(const Pair &key, bool muted) {
     if (!inputs.contains(key.first) || !outputs.contains(key.second)) return;
     const QString path = routeKey(key);
-    int level = mix.value(path, pw->routeVolume(key.first, key.second)).toInt();
+    int level = mix.value(path, routeLevel(key.first, key.second)).toInt();
     if (level < 0) return;
-    if (pw->setRouteVolume(key.first, key.second, muted ? 0 : level)) {
+    if (routeSetLevel(key.first, key.second, muted ? 0 : level)) {
       mix.setValue(path, level);
       mix.setValue(path + "/muted", muted);
     }
@@ -1082,7 +1183,18 @@ class Mixer : public QWidget {
       for (auto out : outputs) {
         if (in->restored.contains(out->id)) continue;
         const QString path = routeKey({in->id, out->id});
-        const auto state = pw->audioRoute(in->id, out->id);
+        const bool alias = in->defaultAlias || out->defaultAlias;
+        if (alias && !mix.contains(path)) continue;
+        if (!alias) {
+          const bool covered = (in->id == defaultInputId &&
+              mix.value(routeKey({DefaultInput, out->id}), -1).toInt() >= 0) ||
+              (out->id == defaultOutputId &&
+              mix.value(routeKey({in->id, DefaultOutput}), -1).toInt() >= 0) ||
+              (in->id == defaultInputId && out->id == defaultOutputId &&
+              mix.value(routeKey({DefaultInput, DefaultOutput}), -1).toInt() >= 0);
+          if (covered) { in->restored.insert(out->id); continue; }
+        }
+        const auto state = routeState(in->id, out->id);
         if (state == PW::Unavailable) continue;
         if (!mix.contains(path)) {
           if (state == PW::Partial) continue;
@@ -1091,16 +1203,16 @@ class Mixer : public QWidget {
           if (state == PW::Off &&
               (in->discovered.elapsed() < 500 || out->discovered.elapsed() < 500))
             continue;
-          mix.setValue(path, state == PW::On ? pw->routeVolume(in->id, out->id) : -1);
+          mix.setValue(path, state == PW::On ? routeLevel(in->id, out->id) : -1);
         }
         const int level = mix.value(path).toInt();
         if ((level >= 0) != enabled) continue;
         if (enabled) {
-          if (state != PW::On && pw->audioRoute(in->id, out->id, 1) != PW::On)
+          if (state != PW::On && routeState(in->id, out->id, 1) != PW::On)
             continue;
-          if (!pw->setRouteVolume(in->id, out->id,
+          if (!routeSetLevel(in->id, out->id,
                                   mix.value(path + "/muted", false).toBool() ? 0 : level)) continue;
-        } else if (state != PW::Off && pw->audioRoute(in->id, out->id, 0) != PW::Off)
+        } else if (state != PW::Off && routeState(in->id, out->id, 0) != PW::Off)
           continue;
         in->restored.insert(out->id);
       }
@@ -1132,7 +1244,7 @@ class Mixer : public QWidget {
     grid->addWidget(in, row, 0);
     in->setGrouped(!groupOf(in->profile).isEmpty());
     in->setVisible(visible);
-    in->mute->setEnabled(!in->filter && !groupMuted(groupOf(in->profile)));
+    in->mute->setEnabled(!in->filter && !in->defaultAlias && !groupMuted(groupOf(in->profile)));
     int col = 1;
     for (auto out : outputs) {
       Pair key(in->id, out->id);
@@ -1145,12 +1257,12 @@ class Mixer : public QWidget {
       b->toggle->setAccessibleName(label + " link");
       b->mute->setAccessibleName(label);
       connect(b->gain, &QSlider::valueChanged, this, [this, key, b](int v) {
-        if (pw->setRouteVolume(key.first, key.second, v)) {
+        if (routeSetLevel(key.first, key.second, v)) {
           mix.setValue(routeKey(key), v);
         } else {
           status->setText(QCoreApplication::translate("WaveMixer", "Could not adjust route · check PipeWire Graph"));
           QSignalBlocker block(b->gain);
-          const int actual = pw->routeVolume(key.first, key.second);
+          const int actual = routeLevel(key.first, key.second);
           b->gain->setValue(actual);
           b->value->setText(QString::number(actual) + "%");
         }
@@ -1160,7 +1272,7 @@ class Mixer : public QWidget {
         refreshRoutes();
       });
       connect(b->toggle, &QPushButton::clicked, this, [this, key](bool on) {
-        auto result = pw->audioRoute(key.first, key.second, on);
+        auto result = routeState(key.first, key.second, on);
         if (result == (on ? qpwgraph_pipewire::On : qpwgraph_pipewire::Off)) {
           inputs[key.first]->restored.insert(key.second);
           mix.setValue(routeKey(key), on ? 100 : -1);
@@ -1278,12 +1390,15 @@ class Mixer : public QWidget {
         refreshRoutes();
       });
       connect(b->gain, &QSlider::valueChanged, this, [this, id, outId = out->id](int v) {
+        const int factor = groupVolume(id);
+        if (!factor) return;
+        const int base = qBound(0, qRound(v * 100.0 / factor), 100);
         for (const auto &key : groupMembers(id, outId)) {
           auto cell = routes.value(key);
           if (!cell || !cell->toggle->isChecked()) continue;
           const QString path = routeKey(key);
-          if (routeMuted(key)) mix.setValue(path, v);
-          else if (pw->setRouteVolume(key.first, key.second, v)) mix.setValue(path, v);
+          if (routeMuted(key)) mix.setValue(path, base);
+          else if (routeSetLevel(key.first, key.second, base)) mix.setValue(path, base);
         }
       });
       connect(b->mute, &QPushButton::clicked, this, [this, id, outId = out->id](bool on) {
@@ -1318,7 +1433,7 @@ class Mixer : public QWidget {
       for (auto out : outputs) {
         grid->addWidget(out, 0, col++);
         out->setVisible(effectVisible(out));
-        out->mute->setEnabled(!out->filter && !masterMuted());
+        if (!out->defaultAlias) out->mute->setEnabled(!out->filter && !masterMuted());
       }
       int row = 1;
       QSet<uint> placed;
@@ -1339,10 +1454,13 @@ class Mixer : public QWidget {
       schedulePin();
     }
     for (auto it = routes.begin(); it != routes.end(); ++it) {
-      const auto state = pw->audioRoute(it.key().first, it.key().second);
+      auto state = routeState(it.key().first, it.key().second);
+      if ((it.key().first == DefaultInput || it.key().second == DefaultOutput) &&
+          mix.value(routeKey(it.key()), -1).toInt() < 0 && state != qpwgraph_pipewire::Unavailable)
+        state = qpwgraph_pipewire::Off;
       const bool muted = routeMuted(it.key());
       const int level = muted ? mix.value(routeKey(it.key()), 100).toInt()
-          : pw->routeVolume(it.key().first, it.key().second);
+          : routeLevel(it.key().first, it.key().second);
       it.value()->sync(state, level, muted);
     }
     for (auto it = groupRoutes.begin(); it != groupRoutes.end(); ++it) {
@@ -1355,7 +1473,8 @@ class Mixer : public QWidget {
         if (cell->toggle->isChecked()) {
           ++linked;
           if (routeMuted(key)) ++muted;
-          level = mix.value(routeKey(key), pw->routeVolume(key.first, key.second)).toInt();
+          const int saved = mix.value(routeKey(key), -1).toInt();
+          level = saved >= 0 ? saved : qMax(0, routeLevel(key.first, key.second));
         }
       }
       const auto state = !available ? qpwgraph_pipewire::Unavailable
@@ -1363,7 +1482,9 @@ class Mixer : public QWidget {
           : linked ? qpwgraph_pipewire::Partial : qpwgraph_pipewire::Off;
       it.value()->setEmpty(members.isEmpty());
       if (members.isEmpty()) continue;
-      it.value()->sync(state, level, linked > 0 && muted == linked);
+      const int factor = groupVolume(it.key().first);
+      it.value()->sync(state, qRound(level * factor / 100.0), linked > 0 && muted == linked);
+      if (!factor) it.value()->gain->setEnabled(false);
       it.value()->mute->setEnabled(linked > 0);
       it.value()->mute->setChecked(linked > 0 && muted == linked);
       it.value()->mute->setIcon(speakerIcon(linked > 0 && muted == linked));
@@ -1389,7 +1510,7 @@ class Mixer : public QWidget {
   }
   void prune(QMap<uint32_t, Channel *> &map) {
     for (auto id : map.keys())
-      if (!seen.contains(id) && !map[id]->filter && !(&map == &outputs && map[id]->recording)) {
+      if (!seen.contains(id) && !map[id]->filter && !map[id]->defaultAlias && !(&map == &outputs && map[id]->recording)) {
         dirty = true;
         claimed.remove(map[id]->profile);
         if (&map == &outputs)
@@ -1415,6 +1536,7 @@ class Mixer : public QWidget {
     if (i->monitor_of_sink != PA_INVALID_INDEX) return;
     auto ch = m->get(i->index, false);
     ch->capture = true;
+    ch->systemName = QString::fromUtf8(i->name);
     ch->easyEffects = isEasyEffects(QString::fromUtf8(i->name)) || isEasyEffects(QString::fromUtf8(i->description));
     ch->sync(QString::fromUtf8(i->description), i->volume, i->mute);
     ch->gain->setEnabled(pa_cvolume_valid(&i->volume));
@@ -1480,6 +1602,7 @@ class Mixer : public QWidget {
           }
         }
         m->syncFilters();
+        m->syncDefaults();
         m->refreshRoutes(true);
         m->restoreVirtuals();
         m->mix.sync();
@@ -1575,6 +1698,7 @@ class Mixer : public QWidget {
     }
     auto ch = m->get(i->index, true);
     ch->ownerModule = i->owner_module;
+    ch->systemName = QString::fromUtf8(i->name);
     ch->easyEffects = isEasyEffects(QString::fromUtf8(i->name)) || isEasyEffects(QString::fromUtf8(i->description));
     const QString sinkName = QString::fromUtf8(i->name);
     ch->virtualName = sinkName.startsWith("wave_mixer_") &&
@@ -1655,6 +1779,7 @@ class Mixer : public QWidget {
       requestClock.start();
       busy = true;
       seen.clear();
+      submit(pa_context_get_server_info(ctx, serverInfo, this));
       auto op = pa_context_get_sink_info_list(ctx, sinks, this);
       if (!op) {
         busy = false;
@@ -1668,6 +1793,7 @@ class Mixer : public QWidget {
       graphClock.start();
       refreshRoutes(true);
     }
+    syncDefaultControls();
     const double seconds = meterClock.isValid()
         ? qMin(1.0, meterClock.restart() / 1000.0) : 0.016;
     if (!meterClock.isValid()) meterClock.start();
@@ -1884,7 +2010,23 @@ public:
     auto graph = new QPushButton(QCoreApplication::translate("WaveMixer", "  PipeWire Graph  →  "));
     header->addSpacing(15);
     header->addWidget(graph);
+    auto defaults = new QHBoxLayout;
+    defaults->addWidget(new QLabel(QCoreApplication::translate("WaveMixer", "System output")));
+    defaults->addWidget(outputSelector);
+    defaults->addWidget(new QLabel(QCoreApplication::translate("WaveMixer", "System microphone")));
+    defaults->addWidget(inputSelector);
+    defaults->addStretch();
+    auto changeDefault = [this](QComboBox *box, bool output) {
+      const auto name = box->currentData().toString().toUtf8();
+      if (name.isEmpty() || !ctx) return;
+      submit(output ? pa_context_set_default_sink(ctx, name.constData(), nullptr, nullptr)
+                    : pa_context_set_default_source(ctx, name.constData(), nullptr, nullptr));
+      rescan = true;
+    };
+    connect(outputSelector, &QComboBox::activated, this, [this, changeDefault](int) { changeDefault(outputSelector, true); });
+    connect(inputSelector, &QComboBox::activated, this, [this, changeDefault](int) { changeDefault(inputSelector, false); });
     layout->addLayout(header);
+    layout->addLayout(defaults);
     graph->setMinimumHeight(32);
     auto scroll = scrollArea = new QScrollArea;
     auto content = new QWidget;
